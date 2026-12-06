@@ -22,7 +22,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - uses: actions/cache@v5
+      - uses: actions/cache/restore@v5
         id: wasm-toolchain
         with:
           path: ~/.ghc-wasm
@@ -36,6 +36,11 @@ jobs:
           git -C "$meta" fetch --depth=1 https://github.com/haskell-wasm/ghc-wasm-meta.git e2cd7357782a82d8a700088f527c83a3d67e9852
           git -C "$meta" checkout --detach FETCH_HEAD
           FLAVOUR=9.14 PREFIX="$HOME/.ghc-wasm" bash "$meta/setup.sh"
+      - uses: actions/cache/save@v5
+        if: steps.wasm-toolchain.outputs.cache-hit != 'true'
+        with:
+          path: ~/.ghc-wasm
+          key: ${{ steps.wasm-toolchain.outputs.cache-primary-key }}
       - name: Compile the Haskell reactor
         shell: bash
         run: |
@@ -45,6 +50,12 @@ jobs:
       - run: npm test
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-test-diagnostics
+          path: test-results
+          if-no-files-found: ignore
       - uses: actions/upload-pages-artifact@v4
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:

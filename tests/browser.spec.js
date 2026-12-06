@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 test('AG Grid edits recalculate through browser Wasm and persist locally',async({page})=>{
   await page.goto(process.env.PAGES_TEST_URL || '/');
-  const grid = (col,row=0)=>page.locator('.ag-center-cols-container [row-index="'+row+'"] [col-id="'+col+'"]');
+  const grid = (col,row=0)=>page.locator('#grid [role="row"][row-index="'+row+'"] [col-id="'+col+'"]');
   await expect(page.locator('#engine-status')).toContainText('Haskell/Wasm · ready');
   await expect(grid('B')).toHaveText('10');
   await expect(page.locator('#detail')).toContainText('A1');
