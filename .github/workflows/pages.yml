@@ -54,7 +54,9 @@ jobs:
         if: failure()
         with:
           name: browser-test-diagnostics
-          path: test-results
+          path: |
+            test-results
+            public/engine/sheet.wasm
           if-no-files-found: ignore
       - uses: actions/upload-pages-artifact@v4
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'

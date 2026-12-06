@@ -55,6 +55,7 @@ const grid = createGrid($('grid'), {
   ],
   readOnlyEdit:true,
   onCellEditRequest:p=> {const col=p.column.getColId(); if(letters.includes(col)) commit(col+(p.data.row+1),p.newValue);},
+  onCellClicked:p=> {const col=p.column.getColId(); if(letters.includes(col)) select(col+(p.data.row+1));},
   onCellFocused:p=> {
     if(p.rowIndex==null || !p.column || typeof p.column === 'string') return;
     const col=p.column.getColId(); if(letters.includes(col)) select(col+(p.rowIndex+1));
@@ -82,7 +83,8 @@ function drawTrace() {
   $('order').replaceChildren(...(result.rebuilt.length ? result.rebuilt.map(k=>node('span',k,'pill')) : [node('span','Nothing rebuilt','muted')]));
 }
 
-function select(k) {
+function select(k, force=false) {
+  if (!force && k===selected) return;
   selected=k;
   $('address').textContent=k;
   $('entry').value=cells[k]||'';
@@ -96,7 +98,7 @@ function remember() {
 function refresh() {
   result=engine.rebuild();
   $('engine-status').textContent='● Haskell/Wasm · ready';
-  select(selected);
+  select(selected,true);
 }
 function commit(k,raw) {
   if(!engine || !names.includes(k)) return;

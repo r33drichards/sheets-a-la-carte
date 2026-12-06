@@ -16,8 +16,10 @@ test('AG Grid edits recalculate through browser Wasm and persist locally',async(
   await expect(grid('B')).toHaveText('20');
   await page.getByRole('button',{name:'Early cutoff'}).click();
   await grid('A').click();
+  await expect(page.locator('#address')).toHaveText('A1');
   await page.getByRole('textbox',{name:'Selected cell value or formula'}).fill('25');
   await page.getByRole('button',{name:'Apply'}).click();
+  await expect(grid('A')).toHaveText('25');
   await expect(page.locator('#ran')).toHaveText('1');
   await expect(page.locator('#reused')).toHaveText('2');
 });
