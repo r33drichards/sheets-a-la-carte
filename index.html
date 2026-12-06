@@ -3,56 +3,49 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="A live spreadsheet that reveals how cells rebuild. Based on Build Systems à la Carte.">
+<meta name="description" content="A minimal spreadsheet editor with a Haskell WebAssembly formula engine.">
 <title>Sheets à la Carte</title>
 </head>
 <body>
-<div class="shell">
-  <header class="top">
-    <a href="./" class="brand" aria-label="Sheets à la Carte home"><span class="mark" aria-hidden="true">▦</span> Sheets à la Carte</a>
-    <nav aria-label="References">
-      <a href="https://doi.org/10.1017/S0956796820000088">Paper ↗</a>
-      <a href="https://github.com/r33drichards/sheets-a-la-carte">Source ↗</a>
+  <header class="appbar">
+    <span class="brand">Sheets à la Carte</span>
+    <nav class="tools" aria-label="Workbook tools">
+      <button id="new-sheet" type="button" disabled>New sheet</button>
+      <details class="examples">
+        <summary>Examples</summary>
+        <div class="menu">
+          <div id="examples" class="demo-buttons"></div>
+          <div class="references">
+            <a href="https://doi.org/10.1017/S0956796820000088">Paper ↗</a>
+            <a href="https://github.com/r33drichards/sheets-a-la-carte">Source ↗</a>
+          </div>
+        </div>
+      </details>
+      <button id="toggle-trace" type="button" aria-controls="trace" aria-pressed="false">Build trace</button>
     </nav>
   </header>
-  <main>
-    <section aria-labelledby="intro" class="intro">
-      <div class="eyebrow">INTERACTIVE BUILD SYSTEMS LAB</div>
-      <h1 id="intro">A spreadsheet is a build system.</h1>
-      <p>Change a cell. Watch the Haskell engine discover its dependencies and decide what to rebuild.</p>
+  <main class="workspace" id="workspace" aria-label="Workbook">
+    <section class="sheet" aria-label="Spreadsheet">
+      <form id="formula" class="formula">
+        <output id="address" aria-label="Selected cell">A1</output>
+        <span class="fx" aria-hidden="true">ƒx</span>
+        <input id="entry" aria-label="Selected cell value or formula" maxlength="512" placeholder="Value or =formula" disabled>
+        <button id="apply" type="submit" disabled>Apply</button>
+      </form>
+      <div id="grid" role="region" aria-label="Editable grid"></div>
+      <footer class="statusbar"><span id="engine-status" role="status">Loading Haskell/Wasm…</span><span id="save-status"></span></footer>
     </section>
-    <section class="bench" aria-label="Live workbook">
-      <div class="toolbar" aria-label="Example sheets">
-        <div class="demo-buttons" id="examples"></div>
-        <button id="reset" type="button" class="reset" disabled>Reset example</button>
-      </div>
-      <p class="instruction" id="instruction"></p>
-      <div class="workspace">
-        <section class="sheet" aria-label="Spreadsheet">
-          <form id="formula" class="formula">
-            <output id="address" aria-label="Selected cell">B1</output>
-            <span class="fx" aria-hidden="true">ƒx</span>
-            <input id="entry" aria-label="Selected cell value or formula" maxlength="512" placeholder="Type a value or =formula" disabled>
-            <button id="apply" type="submit" disabled>Apply</button>
-          </form>
-          <div id="grid" role="region" aria-label="Editable grid"></div>
-          <div class="statusbar"><span id="engine-status" role="status">Loading Haskell/Wasm…</span><span>Double-click to edit · Enter to commit</span></div>
-        </section>
-        <aside class="trace" aria-labelledby="trace-title">
-          <div class="eyebrow">BUILD TRACE</div>
-          <h2 id="trace-title">What changed?</h2>
-          <dl class="metrics">
-            <div><dt>Rebuilt</dt><dd id="ran">—</dd></div>
-            <div><dt>Reused</dt><dd id="reused">—</dd></div>
-          </dl>
-          <div class="detail" id="detail" aria-live="polite"></div>
-          <div class="order"><h3>Rebuild order</h3><div id="order"></div></div>
-        </aside>
-      </div>
-    </section>
-    <p class="note">Inspired by Mokhov, Mitchell &amp; Peyton Jones. This demo uses a suspending scheduler and verifying traces, not a clone of Excel’s calculation chain.</p>
+    <aside class="trace" id="trace" aria-labelledby="trace-title" hidden>
+      <h2 id="trace-title">Build trace</h2>
+      <p class="muted" id="instruction" hidden></p>
+      <dl class="metrics">
+        <div><dt>Rebuilt</dt><dd id="ran">—</dd></div>
+        <div><dt>Reused</dt><dd id="reused">—</dd></div>
+      </dl>
+      <div class="detail" id="detail" aria-live="polite"></div>
+      <div class="order"><h3>Rebuild order</h3><div id="order"></div></div>
+    </aside>
   </main>
-</div>
 <script type="module" src="/src/main.js"></script>
 </body>
 </html>

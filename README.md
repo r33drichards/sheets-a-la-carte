@@ -4,6 +4,8 @@ An interactive version of the spreadsheet examples in [Build Systems à la Carte
 
 [Open the demo](https://r33drichards.github.io/sheets-a-la-carte/)
 
+The editor opens blank and saves changes in this browser. Use **Examples** to load a paper example and **Build trace** to inspect the dependency graph and rebuild order.
+
 - **Dynamic reference (§2.2):** change C1 from 1 to 2. B1 switches from reading A1 to reading A2.
 - **Conditional order (§3.5):** change C1 to reverse the build order of B1 and B2 without creating a runtime cycle.
 - **Early cutoff (§2.3 and §5.2):** change A1; B1 rebuilds to the same output, so C1 and D1 stay cached.

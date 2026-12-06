@@ -9,7 +9,7 @@ const letters = [...'ABCDEFGH'];
 const names = Array.from({length:12}, (_,row) => letters.map(c => c + (row+1))).flat();
 const rowData = Array.from({length:12}, (_,row) => ({row}));
 const STORE = 'sheets-a-la-carte/v1';
-let selected = 'B1', example = 'indirect', cells = {}, result = {cells:{},rebuilt:[]}, engine;
+let selected = 'A1', example = null, cells = {}, result = {cells:{},rebuilt:[]}, engine;
 const position = k => [Number(k.slice(1))-1, letters.indexOf(k[0])];
 const node = (tag, text, klass) => {
   const el = document.createElement(tag);
@@ -33,9 +33,9 @@ class CellEditor {
 
 const grid = createGrid($('grid'), {
   theme: themeQuartz.withParams({
-    fontFamily: 'system-ui, sans-serif', fontSize: 14, rowHeight: 34,
-    headerHeight: 33, headerBackgroundColor: '#f2f5ef', borderColor: '#dfe6dd',
-    accentColor: '#166950', wrapperBorderRadius: 0, cellHorizontalPadding: 11,
+    fontFamily: 'system-ui, sans-serif', fontSize: 13, rowHeight: 29,
+    headerHeight: 29, headerBackgroundColor: '#f6f8f6', borderColor: '#e0e5e1',
+    accentColor: '#166950', wrapperBorderRadius: 0, cellHorizontalPadding: 11, rowBorder: true, columnBorder: true,
   }),
   rowData,
   animateRows:false,
@@ -48,8 +48,8 @@ const grid = createGrid($('grid'), {
       colId:letter,headerName:letter,editable:()=>Boolean(engine),cellEditor:CellEditor,
       valueGetter:p=>result.cells[letter+(p.data.row+1)]?.value || '',
       cellClass:p=>{
-        const k=letter+(p.data.row+1), c=result.cells[k], dep=result.cells[selected]?.deps.some(d=>d.key===k);
-        return [k===selected?'selected-cell':'', dep?'dependency-cell':'', c?.error?'error-cell':'', c?.mode==='Ran'?'fresh-cell':''];
+        const k=letter+(p.data.row+1), c=result.cells[k], dep=!$('trace').hidden && result.cells[selected]?.deps.some(d=>d.key===k);
+        return [k===selected?'selected-cell':'', dep?'dependency-cell':'', c?.error?'error-cell':''];
       },
     })),
   ],
@@ -73,7 +73,8 @@ function drawTrace() {
     const list=node('ul');
     for(const d of current.deps){
       const li=node('li'), btn=node('button',d.key,'dep-link');
-      btn.type='button'; btn.onclick=()=>{const [r,c]=position(d.key); grid.ensureColumnVisible(letters[c]);grid.setFocusedCell(r,letters[c]);};
+      btn.type='button'; btn.disabled=!names.includes(d.key);
+      btn.onclick=()=>{const [r,c]=position(d.key); grid.ensureColumnVisible(letters[c]);grid.setFocusedCell(r,letters[c]);};
       li.append(btn,node('span',d.value||'(blank)','dep-value'));list.append(li);
     }
     detail.append(list);
@@ -93,7 +94,10 @@ function select(k, force=false) {
 }
 
 function remember() {
-  try { localStorage.setItem(STORE,JSON.stringify({example,cells})); } catch { /* Private browsing may block storage. */ }
+  try {
+    localStorage.setItem(STORE,JSON.stringify({example,cells}));
+    $('save-status').textContent='Saved in this browser';
+  } catch { $('save-status').textContent='Local storage unavailable'; }
 }
 function refresh() {
   result=engine.rebuild();
@@ -109,34 +113,49 @@ function commit(k,raw) {
   remember();
   refresh();
 }
-function loadExample(id, custom) {
-  const preset=demos[id];
+function loadSheet(id, custom) {
+  const preset=id===null?null:demos[id];
   example=id;
-  selected=preset.selected;
-  cells={...(custom||preset.cells)};
+  selected=preset?.selected||'A1';
+  cells={...(custom??preset?.cells??{})};
   engine.reset();
   for(const [k,v] of Object.entries(cells)) engine.put(...position(k),v);
-  $('instruction').textContent=preset.description;
-  for(const btn of $('examples').children) btn.setAttribute('aria-pressed',String(btn.dataset.example===id));
+  $('instruction').textContent=preset?.description||'';
+  $('instruction').hidden=!preset;
   remember();
   refresh();
+  const [r,c]=position(selected);
+  grid.ensureColumnVisible(letters[c]);
+  grid.setFocusedCell(r,letters[c]);
+}
+function openSheet(id) {
+  if(Object.keys(cells).length && !window.confirm('Replace the current sheet? Its cells are saved only in this browser.')) return;
+  loadSheet(id);
 }
 for(const [id,preset] of Object.entries(demos)){
   const b=node('button',preset.label);
-  b.type='button';b.dataset.example=id;b.disabled=true;b.setAttribute('aria-pressed',String(id===example));
-  b.append(node('small', preset.section)); b.onclick=()=>loadExample(id); $('examples').append(b);
+  b.type='button'; b.disabled=true;
+  b.onclick=()=>{b.closest('details').open=false;openSheet(id);};
+  $('examples').append(b);
 }
-$('formula').addEventListener('submit', e=>{e.preventDefault();commit(selected,$('entry').value);});
-$('reset').onclick=()=>loadExample(example);
+$('formula').addEventListener('submit',e=>{e.preventDefault();commit(selected,$('entry').value);});
+$('new-sheet').onclick=()=>openSheet(null);
+$('toggle-trace').onclick=()=>{
+  const open=$('trace').hidden;
+  $('trace').hidden=!open;
+  $('workspace').dataset.trace=String(open);
+  $('toggle-trace').setAttribute('aria-pressed',String(open));
+  grid.refreshCells({force:true});
+};
 try {
   engine=await loadEngine();
   let saved;
   try{saved=JSON.parse(localStorage.getItem(STORE));}catch{}
-  if (saved && Object.hasOwn(demos,saved.example) && saved.cells && typeof saved.cells==='object'){
+  if(saved && (saved.example===null||Object.hasOwn(demos,saved.example)) && saved.cells && typeof saved.cells==='object'){
     const valid=Object.fromEntries(Object.entries(saved.cells).filter(([k,v])=>names.includes(k)&&typeof v==='string'&&v.length<=1024));
-    loadExample(saved.example,valid);
-  } else loadExample(example);
-  for(const el of [$('entry'),$('apply'),$('reset'),...$('examples').children]) el.disabled=false;
-} catch (error) {
-  $('engine-status').textContent='Engine unavailable: ' + error.message;
+    loadSheet(saved.example,valid);
+  } else loadSheet(null);
+  for(const el of [$('entry'),$('apply'),$('new-sheet'),...$('examples').children]) el.disabled=false;
+} catch(error) {
+  $('engine-status').textContent='Engine unavailable: '+error.message;
 }
