@@ -112,8 +112,10 @@ test('Hy and pandas are available in cells; values feed ordinary formulas',async
   await expect(cell(page,'B')).toHaveText('42',{timeout:135000});
   await put(page,'C1','=B1+1');
   await expect(cell(page,'C')).toHaveText('43');
-  await put(page,'D1','=hy (int (.sum (pd.Series [1 2 3])))');
+  await put(page,'D1','=hy (.sum (pd.Series [1 2 3]))');
   await expect(cell(page,'D')).toHaveText('6',{timeout:20000});
+  await put(page,'G1','=D1+1');
+  await expect(cell(page,'G')).toHaveText('7');
   await put(page,'E1','=hy "=(not a formula)"');
   await expect(cell(page,'E')).toHaveText('=(not a formula)');
   await put(page,'F1','=hy (.put grid "A1" 99)');

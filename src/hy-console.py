@@ -142,6 +142,7 @@ class Output(io.StringIO):
 
 
 def run_hy(source, workbook_json, active, mode):
+    import numpy as np
     import pandas as pd
 
     global _workbook, _edits, _read_only
@@ -166,6 +167,8 @@ def run_hy(source, workbook_json, active, mode):
             for form in hy.read_many(source):
                 result = hy.eval(form, globals=scope, locals=scope, module=module)
         if _read_only:
+            if isinstance(result, np.generic):
+                result = result.item()
             if result is None:
                 value = ""
             elif isinstance(result, bool):
