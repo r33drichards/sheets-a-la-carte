@@ -19,20 +19,29 @@ data Mode = Input | Ran | Reused deriving (Eq, Show)
 data Cell = Cell { raw :: String, value :: Value, dependencies :: [(Key, Value)], mode :: Mode } deriving Show
 data Sheet = Sheet (M.Map Key String) (M.Map Key Cell) [Key]
 rows, cols :: Int
-rows = 12
-cols = 8
+rows = 1048576
+cols = 16384
 key :: Int -> Int -> Key
-key r c = ['A' .. 'Z'] !! c : show (r + 1)
+key r c = column (c + 1) ++ show (r + 1)
+  where
+    column 0 = ""
+    column n = let (q, m) = (n - 1) `divMod` 26
+               in column q ++ [toEnum (ord 'A' + m)]
 empty :: Sheet
 empty = Sheet M.empty M.empty []
 set :: Key -> String -> Sheet -> Sheet
-set k s (Sheet inputs old order) = Sheet (M.insert k (take 512 s) inputs) old order
+set k s (Sheet inputs old order) = Sheet (if null s then M.delete k inputs else M.insert k (take 512 s) inputs) old order
 snapshot :: Sheet -> M.Map Key Cell
 snapshot (Sheet _ cells _) = cells
 
 validKey :: Key -> Bool
-validKey (c:rs) = c >= 'A' && c < toEnum (ord 'A' + cols) && any ((==rs) . show) [1..rows]
-validKey [] = False
+validKey k =
+  let (letters, digits) = span isAsciiUpper k
+      col = foldl' (\n c -> n * 26 + ord c - ord 'A' + 1) 0 letters
+  in not (null letters) && length letters <= 3 && col <= cols &&
+     not (null digits) && length digits <= 7 && head digits /= '0' &&
+     all (\c -> c >= '0' && c <= '9') digits &&
+     maybe False (<=rows) (readMaybe digits :: Maybe Int)
 
 display :: Value -> String
 display Blank = ""
@@ -136,7 +145,7 @@ rebuild (Sheet inputs previous _) =
   let (_, (cells, order)) = runState (traverse_ (visit S.empty) keys) (M.empty, [])
   in Sheet inputs cells (reverse order)
   where
-    keys = [key r c | r <- [0..rows-1], c <- [0..cols-1]]
+    keys = M.keys inputs
     visit :: S.Set Key -> Key -> Build Value
     visit active k
       | not (validKey k) = pure (Err "#REF!")
@@ -190,6 +199,11 @@ render :: Sheet -> String
 render (Sheet _ cells order) = "{\"cells\":{" ++ intercalate "," (map row (M.toList cells)) ++
     "},\"rebuilt\":[" ++ intercalate "," (map json order) ++ "]}"
   where
+    kind Blank = "blank"
+    kind (Number _) = "number"
+    kind (Logical _) = "boolean"
+    kind _ = "text"
     row (k, c) = json k ++ ":{\"raw\":" ++ json (raw c) ++ ",\"value\":" ++ json (display (value c)) ++
       ",\"mode\":" ++ json (show (mode c)) ++ ",\"error\":" ++ (case value c of Err _ -> "true"; _ -> "false") ++
+      ",\"kind\":" ++ json (kind (value c)) ++
       ",\"deps\":[" ++ intercalate "," ["{\"key\":" ++ json d ++ ",\"value\":" ++ json (display v) ++ "}" | (d,v) <- dependencies c] ++ "]}"

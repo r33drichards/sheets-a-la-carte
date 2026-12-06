@@ -50,3 +50,18 @@ a{color:inherit}
   .workspace[data-trace=true]{grid-template-columns:minmax(0,1fr)}.trace{border-left:0;border-top:1px solid var(--rule)}
   .workspace[data-trace=true] #grid{height:calc(75dvh - 110px)}
 }
+.workspace[data-panel=true]{grid-template-columns:minmax(0,1fr) minmax(250px,340px)}
+.workspace[data-panel=false]{grid-template-columns:minmax(0,1fr)}
+.formula #address{flex:0 0 79px;width:79px;border:1px solid var(--rule);background:var(--subtle);text-align:center}
+.formula button.fx{font:italic 15px Georgia,serif;padding:3px 8px;border:1px solid var(--rule)}
+.sheet-tabs{min-height:33px;display:flex;gap:3px;padding:3px 8px;background:var(--subtle);border-top:1px solid var(--rule);overflow-x:auto}
+.sheet-tabs button,.console button{border:1px solid var(--rule);border-radius:4px;padding:5px 9px;background:#fff;color:inherit;white-space:nowrap;font-size:12px}
+.sheet-tabs button[aria-pressed=true]{color:var(--accent);font-weight:700;border-bottom:2px solid var(--accent)}
+#grid{height:calc(100dvh - 151px)}
+.console{padding:13px;border-left:1px solid var(--rule);background:#fbfcfb;min-width:0}
+.console-head{display:flex;align-items:center;justify-content:space-between}
+.console h2{font-size:16px;margin:0}
+.console textarea{display:block;width:100%;min-height:130px;resize:vertical;border:1px solid var(--rule);border-radius:4px;padding:8px;margin:8px 0;font:13px var(--code)}
+.pandas-option{font-size:12px}.console-actions{display:flex;gap:5px;align-items:center}.console-actions span{font-size:11px;color:var(--muted)}
+.console pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--subtle);padding:9px;max-height:240px;overflow:auto;font:12px var(--code)}
+@media(max-width:680px){.workspace[data-panel=true]{grid-template-columns:minmax(0,1fr)}.console{border-left:0;border-top:1px solid var(--rule)}.workspace[data-panel=true] #grid{height:calc(75dvh - 110px)}}

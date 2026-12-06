@@ -4,3 +4,6 @@ public/engine/
 node_modules/
 playwright-report/
 test-results/
+public/python/
+
+__pycache__/

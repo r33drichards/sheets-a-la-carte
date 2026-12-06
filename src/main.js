@@ -1,161 +1,260 @@
 import { AllCommunityModule, ModuleRegistry, createGrid, themeQuartz } from 'ag-grid-community';
 import { demos } from '../demos.js';
 import { loadEngine } from './browser-wasm.js';
+import { colName, label, parseAddress, MAX_ROWS, MAX_COLS } from './address.js';
 import './style.css';
 
 ModuleRegistry.registerModules([AllCommunityModule]);
-const $ = id => document.getElementById(id);
-const letters = [...'ABCDEFGH'];
-const names = Array.from({length:12}, (_,row) => letters.map(c => c + (row+1))).flat();
-const rowData = Array.from({length:12}, (_,row) => ({row}));
-const STORE = 'sheets-a-la-carte/v1';
-let selected = 'A1', example = null, cells = {}, result = {cells:{},rebuilt:[]}, engine;
-const position = k => [Number(k.slice(1))-1, letters.indexOf(k[0])];
-const node = (tag, text, klass) => {
-  const el = document.createElement(tag);
-  if (text !== undefined) el.textContent = text;
-  if (klass) el.className = klass;
-  return el;
-};
+const $=id=>document.getElementById(id);
+const el=(tag,text,klass)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(klass)n.className=klass;return n;};
+const STORE='sheets-a-la-carte/v2', LEGACY='sheets-a-la-carte/v1', LIMIT=8;
+const sheets=new Map();
+const current=()=>sheets.get(active);
+const clean=v=>Array.from(String(v??'')).slice(0,512).join('');
+const validCells=maybe=>Object.fromEntries(Object.entries(maybe||{}).filter(([k,v])=>{
+  const a=parseAddress(k);return a&&k===label(...a)&&typeof v==='string'&&v.length<=1024&&v!=='';
+}));
+let active, selected='A1', revision=0, numRows=200, numCols=26, grid, growQueued=false;
+const blank=()=>({cells:{},example:null,engine:null,result:{cells:{},rebuilt:[]}});
+function readStore(key){try{return JSON.parse(localStorage.getItem(key));}catch{return null;}}
+function save(){
+  try{
+    localStorage.setItem(STORE,JSON.stringify({active,sheets:[...sheets].map(([name,w])=>({name,cells:w.cells,example:w.example}))}));
+    $('save-status').textContent='Saved in this browser';
+  }catch{$('save-status').textContent='Not saved: browser storage unavailable or full';}
+}
 
 class CellEditor {
-  init(p) {
-    this.input = document.createElement('input');
-    this.input.className = 'cell-editor';
-    this.input.maxLength = 512;
-    this.input.setAttribute('aria-label','Edit ' + p.column.getColId() + (p.data.row+1));
-    this.input.value = p.eventKey?.length === 1 ? p.eventKey : cells[p.column.getColId() + (p.data.row+1)] || '';
+  init(p){
+    this.input=el('input',undefined,'cell-editor');
+    this.input.maxLength=512;
+    const k=p.column.getColId()+(p.data.row+1);
+    this.input.setAttribute('aria-label','Edit '+k);
+    this.initial=p.eventKey?.length===1;
+    this.input.value=this.initial?p.eventKey:(current().cells[k]||'');
   }
-  getGui() { return this.input; }
-  afterGuiAttached() { this.input.focus(); this.input.select(); }
-  getValue() { return this.input.value; }
+  getGui(){return this.input;}
+  afterGuiAttached(){this.input.focus();if(!this.initial)this.input.select();}
+  getValue(){return this.input.value;}
 }
-
-const grid = createGrid($('grid'), {
-  theme: themeQuartz.withParams({
-    fontFamily: 'system-ui, sans-serif', fontSize: 13, rowHeight: 29,
-    headerHeight: 29, headerBackgroundColor: '#f6f8f6', borderColor: '#e0e5e1',
-    accentColor: '#166950', wrapperBorderRadius: 0, cellHorizontalPadding: 11, rowBorder: true, columnBorder: true,
-  }),
-  rowData,
-  animateRows:false,
-  suppressMovableColumns:true,
-  defaultColDef:{resizable:false,sortable:false,suppressHeaderMenuButton:true, minWidth:72, flex:1},
-  columnDefs:[
-    {colId:'rowLabel', headerName:'#', width:43, minWidth:43, maxWidth:43, pinned:'left', lockPinned:true,
-      valueGetter:p=>p.data.row+1, cellClass:'row-label', suppressNavigable:true},
-    ...letters.map(letter => ({
-      colId:letter,headerName:letter,editable:()=>Boolean(engine),cellEditor:CellEditor,
-      valueGetter:p=>result.cells[letter+(p.data.row+1)]?.value || '',
+function columns(){
+  return [
+    {colId:'rowLabel',headerName:'#',width:55,minWidth:55,maxWidth:55,pinned:'left',lockPinned:true,
+      valueGetter:p=>p.data?p.data.row+1:'',cellClass:'row-label',suppressNavigable:true},
+    ...Array.from({length:numCols},(_,i)=>colName(i)).map(col=>({
+      colId:col,headerName:col,editable:p=>Boolean(current()?.engine&&p.data),cellEditor:CellEditor,
+      valueGetter:p=>p.data?current()?.result.cells[col+(p.data.row+1)]?.value??'':'',
       cellClass:p=>{
-        const k=letter+(p.data.row+1), c=result.cells[k], dep=!$('trace').hidden && result.cells[selected]?.deps.some(d=>d.key===k);
-        return [k===selected?'selected-cell':'', dep?'dependency-cell':'', c?.error?'error-cell':''];
-      },
+        if(!p.data)return [];
+        const r=current()?.result.cells,k=col+(p.data.row+1);
+        const dep=!$('trace').hidden&&r?.[selected]?.deps.some(d=>d.key===k);
+        return [k===selected?'selected-cell':'',dep?'dependency-cell':'',r?.[k]?.error?'error-cell':''];
+      }
     })),
-  ],
-  readOnlyEdit:true,
-  onCellEditRequest:p=> {const col=p.column.getColId(); if(letters.includes(col)) commit(col+(p.data.row+1),p.newValue);},
-  onCellClicked:p=> {const col=p.column.getColId(); if(letters.includes(col)) select(col+(p.data.row+1));},
-  onCellFocused:p=> {
-    if(p.rowIndex==null || !p.column || typeof p.column === 'string') return;
-    const col=p.column.getColId(); if(letters.includes(col)) select(col+(p.rowIndex+1));
-  },
+  ];
+}
+function expand(row,col){
+  if(row>=numRows){
+    numRows=Math.min(MAX_ROWS,Math.ceil((row+51)/200)*200);
+    grid.setRowCount(numRows,true);
+  }
+  if(col>=numCols){
+    numCols=Math.min(MAX_COLS,Math.ceil((col+8)/26)*26);
+    grid.setGridOption('columnDefs',columns());
+  }
+}
+function grow(event){
+  if(growQueued||!grid)return;
+  growQueued=true;
+  requestAnimationFrame(()=>{
+    growQueued=false;
+    const r=grid.getLastDisplayedRowIndex();
+    const virtual=grid.getAllDisplayedVirtualColumns().map(c=>c.getColId()).filter(c=>c!=='rowLabel');
+    const edge=virtual.length?parseAddress(virtual.at(-1)+'1')?.[1]:-1;
+    const row=r>=numRows-20&&numRows<MAX_ROWS?Math.min(numRows+50,MAX_ROWS-1):-1;
+    const col=event.direction==='horizontal'&&edge>=numCols-4&&numCols<MAX_COLS?Math.min(numCols+5,MAX_COLS-1):-1;
+    expand(row,col);
+  });
+}
+grid=createGrid($('grid'),{
+  theme:themeQuartz.withParams({fontFamily:'system-ui, sans-serif',fontSize:13,rowHeight:29,headerHeight:29,
+    headerBackgroundColor:'#f6f8f6',borderColor:'#e0e5e1',accentColor:'#166950',wrapperBorderRadius:0,rowBorder:true,columnBorder:true}),
+  rowModelType:'infinite', cacheBlockSize:100, maxBlocksInCache:8, infiniteInitialRowCount:numRows,
+  getRowId:p=>String(p.data.row),
+  datasource:{getRows:p=>p.successCallback(Array.from({length:Math.max(0,Math.min(p.endRow,numRows)-p.startRow)},(_,i)=>({row:p.startRow+i})),numRows)},
+  animateRows:false,suppressMovableColumns:true,readOnlyEdit:true,
+  defaultColDef:{width:108,minWidth:70,resizable:true,sortable:false,suppressHeaderMenuButton:true},
+  columnDefs:columns(),
+  onBodyScrollEnd:grow,
+  onCellEditRequest:p=>{if(p.data&&p.column.getColId()!=='rowLabel')commit(p.column.getColId()+(p.data.row+1),p.newValue);},
+  onCellClicked:p=>{if(p.data&&p.column.getColId()!=='rowLabel')select(p.column.getColId()+(p.data.row+1));},
+  onCellFocused:p=>{if(p.rowIndex!=null&&p.column&&typeof p.column!=='string'&&p.column.getColId()!=='rowLabel')select(p.column.getColId()+(p.rowIndex+1));},
 });
 
-function drawTrace() {
-  const current = result.cells[selected];
-  $('ran').textContent = result.rebuilt.length;
-  $('reused').textContent = Object.values(result.cells).filter(c=>c.mode==='Reused').length;
-  const detail=$('detail');
-  detail.replaceChildren(node('h3',selected+' dependencies'));
-  if(!current?.deps.length) detail.append(node('p','No cells read.', 'muted'));
-  else{
-    const list=node('ul');
-    for(const d of current.deps){
-      const li=node('li'), btn=node('button',d.key,'dep-link');
-      btn.type='button'; btn.disabled=!names.includes(d.key);
-      btn.onclick=()=>{const [r,c]=position(d.key); grid.ensureColumnVisible(letters[c]);grid.setFocusedCell(r,letters[c]);};
-      li.append(btn,node('span',d.value||'(blank)','dep-value'));list.append(li);
-    }
-    detail.append(list);
-  }
-  const mode={Input:'Input cell',Ran:'Rebuilt this pass',Reused:'Reused from the previous pass'}[current?.mode];
-  if(mode) detail.append(node('p',mode,'muted'));
-  $('order').replaceChildren(...(result.rebuilt.length ? result.rebuilt.map(k=>node('span',k,'pill')) : [node('span','Nothing rebuilt','muted')]));
-}
-
-function select(k, force=false) {
-  if (!force && k===selected) return;
-  selected=k;
-  $('address').textContent=k;
-  $('entry').value=cells[k]||'';
+function select(key,force=false){
+  if(!force&&key===selected)return;
+  selected=key;
+  $('address').value=key;
+  $('entry').value=current()?.cells[key]||'';
   grid.refreshCells({force:true});
   drawTrace();
 }
-
-function remember() {
-  try {
-    localStorage.setItem(STORE,JSON.stringify({example,cells}));
-    $('save-status').textContent='Saved in this browser';
-  } catch { $('save-status').textContent='Local storage unavailable'; }
+function goto(key){
+  const a=parseAddress(key);
+  if(!a){$('address').setCustomValidity('Enter a cell such as A1 or AA2000');$('address').reportValidity();return false;}
+  $('address').setCustomValidity('');
+  const [r,c]=a;
+  expand(r,c);
+  grid.ensureIndexVisible(r);
+  grid.ensureColumnVisible(colName(c));
+  grid.setFocusedCell(r,colName(c));
+  select(label(r,c));
+  return true;
 }
-function refresh() {
-  result=engine.rebuild();
+function drawTrace(){
+  if($('trace').hidden)return;
+  const w=current();if(!w)return;
+  const result=w.result, info=result.cells[selected];
+  $('ran').textContent=result.rebuilt.length;
+  $('reused').textContent=Object.values(result.cells).filter(c=>c.mode==='Reused').length;
+  const example=w.example&&demos[w.example];
+  $('instruction').textContent=example?.description||'';
+  $('instruction').hidden=!example;
+  const detail=$('detail');
+  detail.replaceChildren(el('h3',selected+' dependencies'));
+  if(!info?.deps.length)detail.append(el('p','No cells read.','muted'));
+  else {
+    const list=el('ul');
+    for(const d of info.deps){
+      const li=el('li'),button=el('button',d.key,'dep-link');
+      button.type='button';button.disabled=!parseAddress(d.key);button.onclick=()=>goto(d.key);
+      li.append(button,el('span',d.value||'(blank)','dep-value'));list.append(li);
+    }
+    detail.append(list);
+  }
+  const mode={Input:'Input cell',Ran:'Rebuilt this pass',Reused:'Reused from the previous pass'}[info?.mode];
+  if(mode)detail.append(el('p',mode,'muted'));
+  $('order').replaceChildren(...(result.rebuilt.length ? result.rebuilt.map(k=>el('span',k,'pill')) : [el('span','Nothing rebuilt','muted')]));
+}
+function commit(key,raw){
+  const w=current(),a=parseAddress(key);
+  if(!w?.engine||!a)return;
+  const value=clean(raw);
+  if(value)w.cells[key]=value;else delete w.cells[key];
+  w.engine.put(...a,value);
+  w.result=w.engine.rebuild();
+  revision++;
+  save();
+  select(key,true);
+}
+async function ensure(sheet){
+  sheet.loading??=(async()=>{
+    const engine=await loadEngine();
+    for(const [k,v] of Object.entries(sheet.cells))engine.put(...parseAddress(k),v);
+    sheet.engine=engine;
+    sheet.result=engine.rebuild();
+  })();
+  await sheet.loading;
+}
+function tabs(){
+  $('sheet-tabs').replaceChildren(...[...sheets.keys()].map(name=>{
+    const b=el('button',name);b.type='button';b.setAttribute('aria-pressed',String(name===active));
+    b.onclick=()=>switchTo(name);return b;
+  }));
+}
+let opening=0;
+async function switchTo(name, initial='A1'){
+  const ticket=++opening;
+  await ensure(sheets.get(name));
+  if(ticket!==opening)return;
+  active=name;revision++;
+  grid.refreshCells({force:true});
+  goto(initial);select(initial,true);tabs();save();
   $('engine-status').textContent='● Haskell/Wasm · ready';
-  select(selected,true);
 }
-function commit(k,raw) {
-  if(!engine || !names.includes(k)) return;
-  const value=Array.from(String(raw??'')).slice(0,512).join('');
-  if(value) cells[k]=value;
-  else delete cells[k];
-  engine.put(...position(k),value);
-  remember();
-  refresh();
-}
-function loadSheet(id, custom) {
-  const preset=id===null?null:demos[id];
-  example=id;
-  selected=preset?.selected||'A1';
-  cells={...(custom??preset?.cells??{})};
-  engine.reset();
-  for(const [k,v] of Object.entries(cells)) engine.put(...position(k),v);
-  $('instruction').textContent=preset?.description||'';
-  $('instruction').hidden=!preset;
-  remember();
-  refresh();
-  const [r,c]=position(selected);
-  grid.ensureColumnVisible(letters[c]);
-  grid.setFocusedCell(r,letters[c]);
-}
-function openSheet(id) {
-  if(Object.keys(cells).length && !window.confirm('Replace the current sheet? Its cells are saved only in this browser.')) return;
-  loadSheet(id);
+async function addSheet(example=null){
+  if(sheets.size>=LIMIT){$('engine-status').textContent='This workbook can have up to eight sheets';return;}
+  let i=1;while(sheets.has('Sheet'+i))i++;
+  const name='Sheet'+i, w=blank();
+  if(example){w.cells={...demos[example].cells};w.example=example;}
+  sheets.set(name,w);
+  try{await switchTo(name,example?demos[example].selected:'A1');}
+  catch(error){sheets.delete(name);$('engine-status').textContent=String(error.message);}
 }
 for(const [id,preset] of Object.entries(demos)){
-  const b=node('button',preset.label);
-  b.type='button'; b.disabled=true;
-  b.onclick=()=>{b.closest('details').open=false;openSheet(id);};
-  $('examples').append(b);
+  const b=el('button',preset.label);b.type='button';b.disabled=true;
+  b.onclick=()=>{b.closest('details').open=false;addSheet(id);};$('examples').append(b);
 }
 $('formula').addEventListener('submit',e=>{e.preventDefault();commit(selected,$('entry').value);});
-$('new-sheet').onclick=()=>openSheet(null);
-$('toggle-trace').onclick=()=>{
-  const open=$('trace').hidden;
-  $('trace').hidden=!open;
-  $('workspace').dataset.trace=String(open);
-  $('toggle-trace').setAttribute('aria-pressed',String(open));
+$('address').addEventListener('input',()=> $('address').setCustomValidity(''));
+$('address').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();goto(e.target.value);}});
+$('address').addEventListener('blur',e=>{e.target.setCustomValidity('');e.target.value=selected;});
+$('new-sheet').onclick=()=>addSheet();
+const syncPanels=()=>{
+  $('workspace').dataset.panel=String(!$('console').hidden||!$('trace').hidden);
+  $('toggle-trace').setAttribute('aria-pressed',String(!$('trace').hidden));
+  $('fx').setAttribute('aria-expanded',String(!$('console').hidden));
   grid.refreshCells({force:true});
+  drawTrace();
 };
-try {
-  engine=await loadEngine();
-  let saved;
-  try{saved=JSON.parse(localStorage.getItem(STORE));}catch{}
-  if(saved && (saved.example===null||Object.hasOwn(demos,saved.example)) && saved.cells && typeof saved.cells==='object'){
-    const valid=Object.fromEntries(Object.entries(saved.cells).filter(([k,v])=>names.includes(k)&&typeof v==='string'&&v.length<=1024));
-    loadSheet(saved.example,valid);
-  } else loadSheet(null);
-  for(const el of [$('entry'),$('apply'),$('new-sheet'),...$('examples').children]) el.disabled=false;
-} catch(error) {
-  $('engine-status').textContent='Engine unavailable: '+error.message;
+$('toggle-trace').onclick=()=>{const open=$('trace').hidden;$('trace').hidden=!open;if(open)$('console').hidden=true;syncPanels();};
+$('fx').onclick=()=>{const open=$('console').hidden;$('console').hidden=!open;if(open){$('trace').hidden=true;$('code').focus();}syncPanels();};
+$('close-console').onclick=()=>{$('console').hidden=true;syncPanels();$('fx').focus();};
+
+let worker, runId=0, timer, busy=false;
+const pythonValue=(v)=>!v||v.kind==='blank'?null:v.kind==='number'?Number(v.value):v.kind==='boolean'?v.value==='TRUE':v.value;
+function finish(status){
+  busy=false;clearTimeout(timer);$('run-hy').disabled=false;$('stop-hy').disabled=true;$('hy-status').textContent=status;
 }
+function stop(message='Stopped. Uncommitted edits discarded.'){
+  worker?.terminate();worker=null;runId++;
+  finish(message);
+}
+$('stop-hy').onclick=()=>stop();
+$('run-hy').onclick=async()=>{
+  if(busy||!active)return;
+  busy=true;const id=++runId, original=revision, sheet=active;
+  $('run-hy').disabled=true;$('stop-hy').disabled=false;$('hy-output').textContent='';
+  $('hy-status').textContent=worker?'Running…':'Loading Hy and Python…';
+  timer=setTimeout(()=>stop('Timed out. Uncommitted edits discarded.'),140000);
+  try{
+    await Promise.all([...sheets.values()].map(ensure));
+    if(id!==runId)return;
+    const workbook=Object.fromEntries([...sheets].map(([name,w])=>[name,
+      Object.fromEntries(Object.entries(w.cells).map(([k,raw])=>[k,{raw,value:pythonValue(w.result.cells[k])}]))]));
+    worker??=new Worker(new URL('./hy-worker.js',import.meta.url),{type:'module'});
+    worker.onerror=e=>stop(e.message||'The Hy worker failed');
+    worker.onmessage=({data})=>{
+      if(data.id!==runId)return;
+      $('hy-output').textContent=(data.text||'')+(data.error?'\n'+data.error:'');
+      if(data.error){finish('Run failed. No cells changed.');return;}
+      if(revision!==original){finish('Workbook changed during run. Edits discarded.');return;}
+      if(!Array.isArray(data.edits)||data.edits.length>10000||data.edits.some(e=>!Array.isArray(e)||e.length!==3||!sheets.has(e[0])||!parseAddress(e[1])||typeof e[2]!=='string'||e[2].length>1024)){
+        finish('Invalid edits. No cells changed.');return;
+      }
+      const touched=new Set();
+      for(const [name,key,raw] of data.edits){
+        const w=sheets.get(name),a=parseAddress(key),k=label(...a);
+        if(raw)w.cells[k]=raw;else delete w.cells[k];
+        w.engine.put(...a,raw);touched.add(name);
+      }
+      for(const name of touched){const w=sheets.get(name);w.result=w.engine.rebuild();}
+      if(touched.size){revision++;save();select(selected,true);}
+      finish(data.edits.length?`Updated ${data.edits.length} cells.`:'Done.');
+    };
+    worker.postMessage({id,source:$('code').value,workbook,active:sheet,pandas:$('pandas').checked,packageBase:new URL('python/',document.baseURI).href});
+  }catch(error){stop(String(error.message));}
+};
+$('code').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();$('run-hy').click();}});
+
+try{
+  const saved=readStore(STORE),legacy=readStore(LEGACY);
+  if(Array.isArray(saved?.sheets)){
+    for(const w of saved.sheets.slice(0,LIMIT))if(/^Sheet[1-8]$/.test(w?.name)){
+      sheets.set(w.name,{...blank(),cells:validCells(w.cells),example:Object.hasOwn(demos,w.example)?w.example:null});
+    }
+  }
+  if(!sheets.size)sheets.set('Sheet1',{...blank(),cells:validCells(legacy?.cells),example:Object.hasOwn(demos,legacy?.example)?legacy.example:null});
+  await switchTo(sheets.has(saved?.active)?saved.active:sheets.keys().next().value);
+  for(const n of [$('entry'),$('apply'),$('address'),$('fx'),$('new-sheet'),...$('examples').children])n.disabled=false;
+}catch(error){$('engine-status').textContent='Engine unavailable: '+error.message;}

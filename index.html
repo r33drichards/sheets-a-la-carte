@@ -27,14 +27,32 @@
   <main class="workspace" id="workspace" aria-label="Workbook">
     <section class="sheet" aria-label="Spreadsheet">
       <form id="formula" class="formula">
-        <output id="address" aria-label="Selected cell">A1</output>
-        <span class="fx" aria-hidden="true">ƒx</span>
+        <input id="address" aria-label="Go to cell" maxlength="10" value="A1" disabled>
+        <button id="fx" class="fx" type="button" aria-controls="console" aria-expanded="false" disabled title="Hy Lisp console">ƒx</button>
         <input id="entry" aria-label="Selected cell value or formula" maxlength="512" placeholder="Value or =formula" disabled>
         <button id="apply" type="submit" disabled>Apply</button>
       </form>
       <div id="grid" role="region" aria-label="Editable grid"></div>
+      <nav id="sheet-tabs" class="sheet-tabs" aria-label="Sheets"></nav>
       <footer class="statusbar"><span id="engine-status" role="status">Loading Haskell/Wasm…</span><span id="save-status"></span></footer>
     </section>
+    <aside id="console" class="console" aria-labelledby="console-title" hidden>
+      <div class="console-head"><h2 id="console-title">Hy console</h2><button id="close-console" type="button" aria-label="Close Hy console">×</button></div>
+      <p class="muted">Run trusted Hy code. <code>grid</code> is this sheet; <code>Sheet1</code> and <code>grids</code> also work. Code is never run on load.</p>
+      <label class="pandas-option"><input id="pandas" type="checkbox"> Enable pandas</label>
+      <textarea id="code" aria-label="Hy code" rows="7" maxlength="12000" spellcheck="false">(.put grid "A1" (+ 2 3))
+(.get grid "A1")</textarea>
+      <div class="console-actions"><button id="run-hy" type="button">Run</button><button id="stop-hy" type="button" disabled>Stop</button><span id="hy-status" role="status"></span></div>
+      <pre id="hy-output" aria-label="Hy output" aria-live="polite"></pre>
+      <details><summary>Worksheet API</summary>
+        <pre>(.get grid "A1")
+(.values grid "A1:B3")
+(.write Sheet1 "A2" [[1 2] [3 4]])
+(.put grid "C1" "=A2+B2")
+(setv df (.frame grid "A2:B3"))
+(.write-frame grid "E1" df)</pre>
+      </details>
+    </aside>
     <aside class="trace" id="trace" aria-labelledby="trace-title" hidden>
       <h2 id="trace-title">Build trace</h2>
       <p class="muted" id="instruction" hidden></p>

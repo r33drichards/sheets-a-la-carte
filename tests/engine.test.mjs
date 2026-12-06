@@ -61,3 +61,19 @@ test('cycle, invalid reference, division, malformed formula, and Unicode round t
   put('B1','9');
   assert.equal(engine.rebuild().cells.A1.value,'9');
 });
+
+test('sparse cells support distant rows, multi-letter columns, and deletes',async()=>{
+  const {engine}=await setup('cutoff');
+  engine.reset();
+  engine.put(1999,26,'12');
+  engine.put(1048575,16383,'16');
+  engine.put(0,0,'=AA2000+XFD1048576');
+  let r=engine.rebuild();
+  assert.equal(r.cells.A1.value,'28');
+  assert.equal(r.cells.A1.kind,'number');
+  assert.deepEqual(Object.keys(r.cells).sort(),['A1','AA2000','XFD1048576']);
+  engine.put(1999,26,'');
+  r=engine.rebuild();
+  assert.equal(r.cells.A1.value,'16');
+  assert.equal(r.cells.AA2000.kind,'blank');
+});

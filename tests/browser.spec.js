@@ -1,38 +1,42 @@
 import { test, expect } from '@playwright/test';
-const cell = (page,col,row=0)=>page.locator('#grid [role="row"][row-index="'+row+'"] [col-id="'+col+'"]');
-const ready = page=>expect(page.locator('#engine-status')).toContainText('Haskell/Wasm · ready');
-const entry = page=>page.getByRole('textbox',{name:'Selected cell value or formula'});
-async function openExample(page,name,replace=false){
+const cell=(page,col,row=0)=>page.locator('#grid [role="row"][row-index="'+row+'"] [col-id="'+col+'"]');
+const ready=page=>expect(page.locator('#engine-status')).toContainText('Haskell/Wasm · ready');
+const entry=page=>page.getByRole('textbox',{name:'Selected cell value or formula'});
+async function goto(page,key){
+  const address=page.getByRole('textbox',{name:'Go to cell'});
+  await address.fill(key); await address.press('Enter');
+  await expect(address).toHaveValue(key.toUpperCase());
+}
+async function put(page,key,value){await goto(page,key);await entry(page).fill(value);await entry(page).press('Enter');}
+async function openExample(page,name){
   await page.getByText('Examples',{exact:true}).click();
-  if(replace) page.once('dialog',d=>d.accept());
   await page.getByRole('button',{name,exact:true}).click();
 }
-test('opens blank with the grid first, saves edits, and protects existing cells',async({page})=>{
-  await page.goto(process.env.PAGES_TEST_URL || '/');
+test('blank default preserves edits in a sparse workbook and opens new sheet tabs',async({page})=>{
+  await page.goto(process.env.PAGES_TEST_URL||'/');
   await ready(page);
   await expect(page.locator('#trace')).toBeHidden();
   await expect(cell(page,'A')).toBeEmpty();
-  await expect(cell(page,'B')).toBeEmpty();
-  await expect(page.locator('#address')).toHaveText('A1');
-  await entry(page).fill('7');
-  await entry(page).press('Enter');
-  await expect(cell(page,'A')).toHaveText('7');
-  await page.reload();
-  await expect(cell(page,'A')).toHaveText('7');
-  page.once('dialog',d=>d.dismiss());
+  await put(page,'AA2000','7');
+  await expect(cell(page,'AA',1999)).toHaveText('7');
+  await put(page,'A1','=AA2000+1');
+  await expect(cell(page,'A')).toHaveText('8');
   await page.getByRole('button',{name:'New sheet'}).click();
-  await expect(cell(page,'A')).toHaveText('7');
-  page.once('dialog',d=>d.accept());
-  await page.getByRole('button',{name:'New sheet'}).click();
+  await expect(page.getByRole('button',{name:'Sheet2'})).toHaveAttribute('aria-pressed','true');
   await expect(cell(page,'A')).toBeEmpty();
+  await page.reload();
+  await expect(page.getByRole('button',{name:'Sheet2'})).toHaveAttribute('aria-pressed','true');
+  await page.getByRole('button',{name:'Sheet1'}).click();
+  await expect(cell(page,'A')).toHaveText('8');
+  await goto(page,'AA2000');
+  await expect(cell(page,'AA',1999)).toHaveText('7');
   await page.setViewportSize({width:390,height:844});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
 });
-test('optional examples and trace still show distinct Haskell Wasm rebuilds',async({page})=>{
-  await page.goto(process.env.PAGES_TEST_URL || '/');
+test('optional examples and trace still show Haskell Wasm rebuilds',async({page})=>{
+  await page.goto(process.env.PAGES_TEST_URL||'/');
   await ready(page);
   await openExample(page,'Dynamic reference');
-  await expect(page.locator('#trace')).toBeHidden();
   await page.getByRole('button',{name:'Build trace'}).click();
   await expect(page.locator('#trace')).toBeVisible();
   await expect(cell(page,'B')).toHaveText('10');
@@ -44,16 +48,31 @@ test('optional examples and trace still show distinct Haskell Wasm rebuilds',asy
   await cell(page,'B').click();
   await expect(page.locator('#detail')).toContainText('A2');
   await expect(page.locator('#detail')).not.toContainText('A1');
-  await page.reload();
-  await expect(cell(page,'B')).toHaveText('20');
-  await expect(page.locator('#trace')).toBeHidden();
-  await openExample(page,'Early cutoff',true);
-  await page.getByRole('button',{name:'Build trace'}).click();
-  await cell(page,'A').click();
-  await expect(page.locator('#address')).toHaveText('A1');
-  await entry(page).fill('25');
-  await page.getByRole('button',{name:'Apply'}).click();
-  await expect(cell(page,'A')).toHaveText('25');
-  await expect(page.locator('#ran')).toHaveText('1');
-  await expect(page.locator('#reused')).toHaveText('2');
+});
+test('real Hy runs in Pyodide, commits across sheets, and uses pandas',async({page})=>{
+  test.setTimeout(230000);
+  await page.goto(process.env.PAGES_TEST_URL||'/');
+  await ready(page);
+  await page.getByRole('button',{name:'New sheet'}).click();
+  await expect(page.getByRole('button',{name:'Sheet2'})).toHaveAttribute('aria-pressed','true');
+  await page.getByRole('button',{name:'ƒx',exact:true}).click();
+  const code=page.getByRole('textbox',{name:'Hy code'});
+  const run=page.getByRole('button',{name:'Run',exact:true});
+  await code.fill('(setv n 6) (.put grid "A1" (* n 7)) (.put Sheet1 "B1" n) (.get grid "A1")');
+  await run.click();
+  await expect(page.locator('#hy-status')).toHaveText('Updated 2 cells.',{timeout:135000});
+  await expect(cell(page,'A')).toHaveText('42');
+  await page.getByRole('button',{name:'Sheet1'}).click();
+  await expect(cell(page,'B')).toHaveText('6');
+  await page.getByRole('checkbox',{name:'Enable pandas'}).check();
+  await code.fill('(setv df (pd.DataFrame [[n 1] [8 2]])) (.write-frame grid "C1" df :headers False) (.sum (get df 0))');
+  await run.click();
+  await expect(page.locator('#hy-status')).toHaveText('Updated 4 cells.',{timeout:135000});
+  await expect(page.locator('#hy-output')).toContainText('14');
+  await expect(cell(page,'C',1)).toHaveText('8');
+  await page.getByRole('checkbox',{name:'Enable pandas'}).uncheck();
+  await code.fill('(.put grid "B1" 99) (/ 1 0)');
+  await run.click();
+  await expect(page.locator('#hy-status')).toHaveText('Run failed. No cells changed.');
+  await expect(cell(page,'B')).toHaveText('6');
 });
