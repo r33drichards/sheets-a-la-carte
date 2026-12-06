@@ -16,7 +16,7 @@ Supports numbers, text, booleans, A1–H12 references, arithmetic, equality, str
 
 Use Node 24+ and the [GHC Wasm toolchain](https://github.com/haskell-wasm/ghc-wasm-meta). The build uses only GHC boot libraries; it does not download Haskell packages. On a machine with Nix:
 
-    nix shell github:haskell-wasm/ghc-wasm-meta/e2cd7357782a82d8a700088f527c83a3d67e9852#all_9_14
+    nix shell github:haskell-wasm/ghc-wasm-meta/e2cd7357782a82d8a700088f527c83a3d67e9852#wasm32-wasi-ghc-9_14
     npm ci
     npm run build:wasm
     npm test
