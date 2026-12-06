@@ -140,7 +140,10 @@ class Output(io.StringIO):
 
 def run_hy(source, workbook_json, active, pandas_enabled):
     global _workbook, _edits
+    old_names = _workbook.keys()
     _workbook, _edits = json.loads(workbook_json), {}
+    for name in old_names - _workbook.keys():
+        _scope.pop(name, None)
     grids = {name: Grid(name) for name in _workbook}
     _scope.update(grids)
     _scope["grids"] = grids

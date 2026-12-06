@@ -14,12 +14,12 @@ const clean=v=>Array.from(String(v??'')).slice(0,512).join('');
 const validCells=maybe=>Object.fromEntries(Object.entries(maybe||{}).filter(([k,v])=>{
   const a=parseAddress(k);return a&&k===label(...a)&&typeof v==='string'&&v.length<=1024&&v!=='';
 }));
-let active, selected='A1', revision=0, numRows=200, numCols=26, grid, growQueued=false;
+let active, selected='A1', revision=0, nextSheet=1, numRows=200, numCols=26, grid, growQueued=false;
 const blank=()=>({cells:{},example:null,engine:null,result:{cells:{},rebuilt:[]}});
 function readStore(key){try{return JSON.parse(localStorage.getItem(key));}catch{return null;}}
 function save(){
   try{
-    localStorage.setItem(STORE,JSON.stringify({active,sheets:[...sheets].map(([name,w])=>({name,cells:w.cells,example:w.example}))}));
+    localStorage.setItem(STORE,JSON.stringify({active,nextSheet,sheets:[...sheets].map(([name,w])=>({name,cells:w.cells,example:w.example}))}));
     $('save-status').textContent='Saved in this browser';
   }catch{$('save-status').textContent='Not saved: browser storage unavailable or full';}
 }
@@ -158,28 +158,58 @@ async function ensure(sheet){
 }
 function tabs(){
   $('sheet-tabs').replaceChildren(...[...sheets.keys()].map(name=>{
+    const tab=el('div',undefined,'sheet-tab');
     const b=el('button',name);b.type='button';b.setAttribute('aria-pressed',String(name===active));
-    b.onclick=()=>switchTo(name);return b;
+    b.onclick=()=>switchTo(name);
+    const remove=el('button','×','delete-sheet');remove.type='button';
+    remove.setAttribute('aria-label','Delete '+name);remove.title='Delete '+name;
+    remove.onclick=()=>deleteSheet(name).catch(error=>{$('engine-status').textContent=error.message;});
+    tab.append(b,remove);return tab;
   }));
 }
 let opening=0;
 async function switchTo(name, initial='A1'){
-  const ticket=++opening;
-  await ensure(sheets.get(name));
-  if(ticket!==opening)return;
+  const ticket=++opening, target=sheets.get(name);
+  if(!target)return;
+  await ensure(target);
+  if(ticket!==opening||sheets.get(name)!==target)return;
   active=name;revision++;
   grid.refreshCells({force:true});
   goto(initial);select(initial,true);tabs();save();
   $('engine-status').textContent='● Haskell/Wasm · ready';
 }
+const newName=()=> 'Sheet'+nextSheet++;
 async function addSheet(example=null){
   if(sheets.size>=LIMIT){$('engine-status').textContent='This workbook can have up to eight sheets';return;}
-  let i=1;while(sheets.has('Sheet'+i))i++;
-  const name='Sheet'+i, w=blank();
+  const name=newName(), w=blank();
   if(example){w.cells={...demos[example].cells};w.example=example;}
   sheets.set(name,w);
   try{await switchTo(name,example?demos[example].selected:'A1');}
   catch(error){sheets.delete(name);$('engine-status').textContent=String(error.message);}
+}
+async function deleteSheet(name){
+  const target=sheets.get(name);
+  if(!target||!window.confirm('Delete '+name+'? This permanently removes its cells from this browser.'))return;
+  if(name===active){
+    const order=[...sheets.keys()], i=order.indexOf(name);
+    const neighbor=order[i+1]??order[i-1];
+    if(neighbor){
+      // Keep a valid active sheet throughout. Other sheets' engines and cells stay intact.
+      await switchTo(neighbor);
+      if(active===name)return;
+    }else{
+      const replacement=newName();
+      const w=blank();
+      await ensure(w);
+      if(sheets.get(name)!==target)return;
+      sheets.set(replacement,w);
+      await switchTo(replacement);
+      if(active===name)return;
+    }
+  }
+  if(sheets.get(name)!==target)return;
+  sheets.delete(name);revision++;
+  tabs();save();
 }
 for(const [id,preset] of Object.entries(demos)){
   const b=el('button',preset.label);b.type='button';b.disabled=true;
@@ -250,11 +280,13 @@ $('code').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaK
 try{
   const saved=readStore(STORE),legacy=readStore(LEGACY);
   if(Array.isArray(saved?.sheets)){
-    for(const w of saved.sheets.slice(0,LIMIT))if(/^Sheet[1-8]$/.test(w?.name)){
+    for(const w of saved.sheets.slice(0,LIMIT))if(/^Sheet[1-9][0-9]{0,8}$/.test(w?.name)){
       sheets.set(w.name,{...blank(),cells:validCells(w.cells),example:Object.hasOwn(demos,w.example)?w.example:null});
     }
   }
   if(!sheets.size)sheets.set('Sheet1',{...blank(),cells:validCells(legacy?.cells),example:Object.hasOwn(demos,legacy?.example)?legacy.example:null});
+  nextSheet=Math.max(1,...[...sheets.keys()].map(name=>Number(name.slice(5))+1),
+    Number.isSafeInteger(saved?.nextSheet)&&saved.nextSheet>0&&saved.nextSheet<1e9?saved.nextSheet:1);
   await switchTo(sheets.has(saved?.active)?saved.active:sheets.keys().next().value);
   for(const n of [$('entry'),$('apply'),$('address'),$('fx'),$('new-sheet'),...$('examples').children])n.disabled=false;
 }catch(error){$('engine-status').textContent='Engine unavailable: '+error.message;}

@@ -65,3 +65,7 @@ a{color:inherit}
 .pandas-option{font-size:12px}.console-actions{display:flex;gap:5px;align-items:center}.console-actions span{font-size:11px;color:var(--muted)}
 .console pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--subtle);padding:9px;max-height:240px;overflow:auto;font:12px var(--code)}
 @media(max-width:680px){.workspace[data-panel=true]{grid-template-columns:minmax(0,1fr)}.console{border-left:0;border-top:1px solid var(--rule)}.workspace[data-panel=true] #grid{height:calc(75dvh - 110px)}}
+.sheet-tab{display:inline-flex;flex:none;align-items:stretch}
+.sheet-tab > button:first-child{border-radius:4px 0 0 4px}
+.sheet-tab .delete-sheet{border-radius:0 4px 4px 0;border-left:0;padding:0 7px;color:var(--muted);font-size:14px}
+.sheet-tab .delete-sheet:hover,.sheet-tab .delete-sheet:focus-visible{color:#9b2721;background:#faeeeb}

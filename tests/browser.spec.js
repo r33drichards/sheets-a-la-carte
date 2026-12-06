@@ -27,11 +27,11 @@ test('blank default preserves edits in a sparse workbook and opens new sheet tab
   await put(page,'A1','=AA2000+1');
   await expect(cell(page,'A')).toHaveText('8');
   await page.getByRole('button',{name:'New sheet'}).click();
-  await expect(page.getByRole('button',{name:'Sheet2'})).toHaveAttribute('aria-pressed','true');
+  await expect(page.getByRole('button',{name:'Sheet2',exact:true})).toHaveAttribute('aria-pressed','true');
   await expect(cell(page,'A')).toBeEmpty();
   await page.reload();
-  await expect(page.getByRole('button',{name:'Sheet2'})).toHaveAttribute('aria-pressed','true');
-  await page.getByRole('button',{name:'Sheet1'}).click();
+  await expect(page.getByRole('button',{name:'Sheet2',exact:true})).toHaveAttribute('aria-pressed','true');
+  await page.getByRole('button',{name:'Sheet1',exact:true}).click();
   await expect(cell(page,'A')).toHaveText('8');
   await goto(page,'AA2000');
   await expect(cell(page,'AA',1999)).toHaveText('7');
@@ -59,7 +59,7 @@ test('real Hy runs in Pyodide, commits across sheets, and uses pandas',async({pa
   await page.goto(process.env.PAGES_TEST_URL||'/');
   await ready(page);
   await page.getByRole('button',{name:'New sheet'}).click();
-  await expect(page.getByRole('button',{name:'Sheet2'})).toHaveAttribute('aria-pressed','true');
+  await expect(page.getByRole('button',{name:'Sheet2',exact:true})).toHaveAttribute('aria-pressed','true');
   await page.getByRole('button',{name:'ƒx',exact:true}).click();
   const code=page.getByRole('textbox',{name:'Hy code'});
   const run=page.getByRole('button',{name:'Run',exact:true});
@@ -67,7 +67,7 @@ test('real Hy runs in Pyodide, commits across sheets, and uses pandas',async({pa
   await run.click();
   await expect(page.locator('#hy-status')).toHaveText('Updated 2 cells.',{timeout:135000});
   await expect(cell(page,'A')).toHaveText('42');
-  await page.getByRole('button',{name:'Sheet1'}).click();
+  await page.getByRole('button',{name:'Sheet1',exact:true}).click();
   await expect(cell(page,'B')).toHaveText('6');
   await page.getByRole('checkbox',{name:'Enable pandas'}).check();
   await code.fill('(setv df (pd.DataFrame [[n 1] [8 2]])) (.write-frame grid "C1" df :headers False) (.sum (get df 0))');
@@ -80,4 +80,27 @@ test('real Hy runs in Pyodide, commits across sheets, and uses pandas',async({pa
   await run.click();
   await expect(page.locator('#hy-status')).toHaveText('Run failed. No cells changed.');
   await expect(cell(page,'B')).toHaveText('6');
+});
+
+test('deletion confirms, preserves the other cells across reload, and replaces the last sheet', async ({page})=>{
+  await page.goto(process.env.PAGES_TEST_URL||'/');
+  await ready(page);
+  await put(page,'A1','keep');
+  await page.getByRole('button',{name:'New sheet'}).click();
+  await expect(page.getByRole('button',{name:'Sheet2',exact:true})).toHaveAttribute('aria-pressed','true');
+  await put(page,'A1','remove');
+  page.once('dialog',d=>d.dismiss());
+  await page.getByRole('button',{name:'Delete Sheet2',exact:true}).click();
+  await expect(cell(page,'A')).toHaveText('remove');
+  page.once('dialog',d=>d.accept());
+  await page.getByRole('button',{name:'Delete Sheet2',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Sheet2',exact:true})).toHaveCount(0);
+  await expect(cell(page,'A')).toHaveText('keep');
+  await page.reload();
+  await expect(cell(page,'A')).toHaveText('keep');
+  await expect(page.getByRole('button',{name:'Sheet2',exact:true})).toHaveCount(0);
+  page.once('dialog',d=>d.accept());
+  await page.getByRole('button',{name:'Delete Sheet1',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Sheet3',exact:true})).toHaveAttribute('aria-pressed','true');
+  await expect(cell(page,'A')).toBeEmpty();
 });
