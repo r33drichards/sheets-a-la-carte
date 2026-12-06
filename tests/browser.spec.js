@@ -17,6 +17,11 @@ test('blank default preserves edits in a sparse workbook and opens new sheet tab
   await ready(page);
   await expect(page.locator('#trace')).toBeHidden();
   await expect(cell(page,'A')).toBeEmpty();
+  const viewport=page.locator('#grid [role="grid"]');
+  await page.locator('.ag-body-vertical-scroll-viewport').evaluate(n=>n.scrollTop=n.scrollHeight);
+  await expect.poll(async()=>Number(await viewport.getAttribute('aria-rowcount'))).toBeGreaterThan(201);
+  await page.locator('.ag-body-horizontal-scroll-viewport').evaluate(n=>n.scrollLeft=n.scrollWidth);
+  await expect.poll(async()=>Number(await viewport.getAttribute('aria-colcount'))).toBeGreaterThan(27);
   await put(page,'AA2000','7');
   await expect(cell(page,'AA',1999)).toHaveText('7');
   await put(page,'A1','=AA2000+1');

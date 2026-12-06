@@ -55,7 +55,7 @@ test('stable intermediate value cuts off downstream rebuilds',async()=>{
 test('cycle, invalid reference, division, malformed formula, and Unicode round trip',async()=>{
   const {engine,put}=await setup('cutoff');
   engine.reset();
-  for(const [k,v] of Object.entries({A1:'=B1',B1:'=A1',C1:'=INDIRECT("Z99")',D1:'=3/0',E1:'=(3+',F1:'à la carte 🧮',G1:'=1+2*3'})) put(k,v);
+  for(const [k,v] of Object.entries({A1:'=B1',B1:'=A1',C1:'=INDIRECT("XFE1048576")',D1:'=3/0',E1:'=(3+',F1:'à la carte 🧮',G1:'=1+2*3'})) put(k,v);
   const r=engine.rebuild();
   assert.deepEqual(['A1','B1','C1','D1','E1','F1','G1'].map(k=>r.cells[k].value),['#CYCLE!','#CYCLE!','#REF!','#DIV/0!','#PARSE!','à la carte 🧮','7']);
   put('B1','9');
