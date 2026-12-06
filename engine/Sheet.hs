@@ -123,6 +123,7 @@ parse s = case readP_to_S (skipSpaces *> expr <* eof) s of
         "IF" -> between (tok (char '(')) (tok (char ')')) $
           If <$> expr <*> (tok (char ',') *> expr) <*> (tok (char ',') *> expr)
         "INDIRECT" -> Indirect <$> between (tok (char '(')) (tok (char ')')) expr
+        "HYERROR" -> between (tok (char '(')) (tok (char ')')) (pure (Lit (Err "#HY!")))
         "TRUE" -> pure (Lit (Logical True))
         "FALSE" -> pure (Lit (Logical False))
         _ -> do
@@ -130,6 +131,7 @@ parse s = case readP_to_S (skipSpaces *> expr <* eof) s of
           pure (Ref (name ++ ds))
 
 literal :: String -> Value
+literal ('\'':s) = Text s
 literal s = case trim s of
   "" -> Blank
   x -> case readMaybe x of

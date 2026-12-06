@@ -29,7 +29,7 @@
       <form id="formula" class="formula">
         <input id="address" aria-label="Go to cell" maxlength="10" value="A1" disabled>
         <button id="fx" class="fx" type="button" aria-controls="console" aria-expanded="false" disabled title="Hy Lisp console">ƒx</button>
-        <input id="entry" aria-label="Selected cell value or formula" maxlength="512" placeholder="Value or =formula" disabled>
+        <input id="entry" aria-label="Selected cell value or formula" maxlength="512" placeholder="Value, =formula, or =hy …" disabled>
         <button id="apply" type="submit" disabled>Apply</button>
       </form>
       <div id="grid" role="region" aria-label="Editable grid"></div>
@@ -39,7 +39,7 @@
     <aside id="console" class="console" aria-labelledby="console-title" hidden>
       <div class="console-head"><h2 id="console-title">Hy console</h2><button id="close-console" type="button" aria-label="Close Hy console">×</button></div>
       <p class="muted">Run trusted Hy code. <code>grid</code> is this sheet; <code>Sheet1</code> and <code>grids</code> also work. Code is never run on load.</p>
-      <label class="pandas-option"><input id="pandas" type="checkbox"> Enable pandas</label>
+      <p class="muted"><code>pd</code> is pandas. To run Hy in a cell, enter <code>=hy (+ 2 3)</code> in the formula bar.</p>
       <textarea id="code" aria-label="Hy code" rows="7" maxlength="12000" spellcheck="false">(.put grid "A1" (+ 2 3))
 (.get grid "A1")</textarea>
       <div class="console-actions"><button id="run-hy" type="button">Run</button><button id="stop-hy" type="button" disabled>Stop</button><span id="hy-status" role="status"></span></div>

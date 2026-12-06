@@ -29,14 +29,14 @@ Or install the toolchain using the upstream instructions, source its environment
 
 ## Hy and pandas
 
-Click **ƒx** to open the Hy console. It evaluates real [Hy](https://github.com/hylang/hy) in a [Pyodide](https://pyodide.org/) worker. The Python runtime loads only when you first select Run. Enable pandas if you want DataFrames. The sheet still uses the Haskell engine for ordinary formulas and recalculation.
+Click **ƒx** to open the Hy console. It evaluates real [Hy](https://github.com/hylang/hy) in a [Pyodide](https://pyodide.org/) worker. Hy and pandas load together on the first run; pandas is always available as `pd`, with no toggle. The sheet still uses the Haskell engine for ordinary formulas and recalculation.
 
 ```hy
 (.write grid "A1" [["Item" "Count"] ["Tea" 2] ["Coffee" 5]])
 (.put Sheet1 "C1" "=B2+B3")
 (.values grid "A1:C3")
 
-;; With pandas enabled:
+;; pandas is available by default:
 (setv df (.frame grid "A1:B3" :headers True))
 (.write-frame grid "E1" (.sort-values df "Count"))
 ```
@@ -46,3 +46,7 @@ Click **ƒx** to open the Hy console. It evaluates real [Hy](https://github.com/
 The grid grows as you scroll. Type an address such as `AA2000` in the address box and press Enter to jump there directly. The address range is Excel-sized, not literally unlimited; only nonempty inputs are stored, references are sheet-local, and up to eight sheets are kept in the workbook. A script may read or write 10,000 cells per operation/run. Workbooks are saved locally. Only run scripts you trust: the worker isolates execution from UI responsiveness, not from browser network access. Code does not run automatically.
 
 Delete a sheet with the **×** beside its tab. The editor asks first, keeps the other sheets, and opens a fresh blank sheet if you delete the last one. Sheet numbers are not reused.
+
+### Hy in cells
+
+Type `=hy (+ 2 3)` into a cell or the formula bar and commit it. The return value becomes the cell value and ordinary formulas can reference it. For example, with a numeric A1, `=hy (* 2 (.get grid "A1"))` reads A1, and `=hy (.sum (pd.Series [1 2 3]))` uses pandas. Cell scripts can read sheets but cannot write other cells; use the console for workbook edits. Re-apply a Hy formula to evaluate it again after its inputs change. The workbook saves its last result and never executes saved code on reload.

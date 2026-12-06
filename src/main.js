@@ -15,11 +15,13 @@ const validCells=maybe=>Object.fromEntries(Object.entries(maybe||{}).filter(([k,
   const a=parseAddress(k);return a&&k===label(...a)&&typeof v==='string'&&v.length<=1024&&v!=='';
 }));
 let active, selected='A1', revision=0, nextSheet=1, numRows=200, numCols=26, grid, growQueued=false;
-const blank=()=>({cells:{},example:null,engine:null,result:{cells:{},rebuilt:[]}});
+const blank=()=>({cells:{},hyValues:{},example:null,engine:null,result:{cells:{},rebuilt:[]}});
+const hyBody=raw=>/^=hy(?:\s+|$)/i.test(raw) ? raw.replace(/^=hy\s*/i,'') : null;
+const forEngine=(w,k,raw)=>hyBody(raw)===null ? raw : w.hyValues[k]??'';
 function readStore(key){try{return JSON.parse(localStorage.getItem(key));}catch{return null;}}
 function save(){
   try{
-    localStorage.setItem(STORE,JSON.stringify({active,nextSheet,sheets:[...sheets].map(([name,w])=>({name,cells:w.cells,example:w.example}))}));
+    localStorage.setItem(STORE,JSON.stringify({active,nextSheet,sheets:[...sheets].map(([name,w])=>({name,cells:w.cells,hyValues:w.hyValues,example:w.example}))}));
     $('save-status').textContent='Saved in this browser';
   }catch{$('save-status').textContent='Not saved: browser storage unavailable or full';}
 }
@@ -136,21 +138,27 @@ function drawTrace(){
   if(mode)detail.append(el('p',mode,'muted'));
   $('order').replaceChildren(...(result.rebuilt.length ? result.rebuilt.map(k=>el('span',k,'pill')) : [el('span','Nothing rebuilt','muted')]));
 }
-function commit(key,raw){
-  const w=current(),a=parseAddress(key);
-  if(!w?.engine||!a)return;
-  const value=clean(raw);
+function writeCell(w,key,value){
+  if(w.cells[key]!==value)delete w.hyValues[key];
   if(value)w.cells[key]=value;else delete w.cells[key];
-  w.engine.put(...a,value);
+  w.engine.put(...parseAddress(key),forEngine(w,key,value));
+}
+function commit(key,raw){
+  const w=current();
+  if(!w?.engine||!parseAddress(key))return;
+  const value=clean(raw);
+  writeCell(w,key,value);
   w.result=w.engine.rebuild();
   revision++;
   save();
   select(key,true);
+  const code=hyBody(value);
+  if(code!==null) runCell(key,code,active);
 }
 async function ensure(sheet){
   sheet.loading??=(async()=>{
     const engine=await loadEngine();
-    for(const [k,v] of Object.entries(sheet.cells))engine.put(...parseAddress(k),v);
+    for(const [k,v] of Object.entries(sheet.cells))engine.put(...parseAddress(k),forEngine(sheet,k,v));
     sheet.engine=engine;
     sheet.result=engine.rebuild();
   })();
@@ -231,21 +239,27 @@ $('toggle-trace').onclick=()=>{const open=$('trace').hidden;$('trace').hidden=!o
 $('fx').onclick=()=>{const open=$('console').hidden;$('console').hidden=!open;if(open){$('trace').hidden=true;$('code').focus();}syncPanels();};
 $('close-console').onclick=()=>{$('console').hidden=true;syncPanels();$('fx').focus();};
 
-let worker, runId=0, timer, busy=false;
+let worker, runId=0, timer, busy=false, runningMode=null;
 const pythonValue=(v)=>!v||v.kind==='blank'?null:v.kind==='number'?Number(v.value):v.kind==='boolean'?v.value==='TRUE':v.value;
 function finish(status){
-  busy=false;clearTimeout(timer);$('run-hy').disabled=false;$('stop-hy').disabled=true;$('hy-status').textContent=status;
+  busy=false;clearTimeout(timer);
+  $('run-hy').disabled=false;$('stop-hy').disabled=true;$('hy-status').textContent=status;
+  if(runningMode==='cell')$('engine-status').textContent='● Haskell/Wasm · ready'+(status==='Done.'?'':' · '+status);
+  runningMode=null;
 }
 function stop(message='Stopped. Uncommitted edits discarded.'){
   worker?.terminate();worker=null;runId++;
   finish(message);
 }
 $('stop-hy').onclick=()=>stop();
-$('run-hy').onclick=async()=>{
-  if(busy||!active)return;
-  busy=true;const id=++runId, original=revision, sheet=active;
+async function executeHy({source,sheet,mode,apply}){
+  if(busy||!sheet)return;
+  busy=true;runningMode=mode;
+  const id=++runId, original=revision;
   $('run-hy').disabled=true;$('stop-hy').disabled=false;$('hy-output').textContent='';
-  $('hy-status').textContent=worker?'Running…':'Loading Hy and Python…';
+  const running=worker?'Running Hy…':'Loading Hy and pandas…';
+  $('hy-status').textContent=running;
+  if(mode==='cell')$('engine-status').textContent=running;
   timer=setTimeout(()=>stop('Timed out. Uncommitted edits discarded.'),140000);
   try{
     await Promise.all([...sheets.values()].map(ensure));
@@ -257,31 +271,47 @@ $('run-hy').onclick=async()=>{
     worker.onmessage=({data})=>{
       if(data.id!==runId)return;
       $('hy-output').textContent=(data.text||'')+(data.error?'\n'+data.error:'');
-      if(data.error){finish('Run failed. No cells changed.');return;}
-      if(revision!==original){finish('Workbook changed during run. Edits discarded.');return;}
-      if(!Array.isArray(data.edits)||data.edits.length>10000||data.edits.some(e=>!Array.isArray(e)||e.length!==3||!sheets.has(e[0])||!parseAddress(e[1])||typeof e[2]!=='string'||e[2].length>1024)){
-        finish('Invalid edits. No cells changed.');return;
-      }
-      const touched=new Set();
-      for(const [name,key,raw] of data.edits){
-        const w=sheets.get(name),a=parseAddress(key),k=label(...a);
-        if(raw)w.cells[k]=raw;else delete w.cells[k];
-        w.engine.put(...a,raw);touched.add(name);
-      }
-      for(const name of touched){const w=sheets.get(name);w.result=w.engine.rebuild();}
-      if(touched.size){revision++;save();select(selected,true);}
-      finish(data.edits.length?`Updated ${data.edits.length} cells.`:'Done.');
+      if(revision!==original){finish('Workbook changed during run. Result discarded.');return;}
+      try{finish(apply(data));}catch(error){finish(String(error.message));}
     };
-    worker.postMessage({id,source:$('code').value,workbook,active:sheet,pandas:$('pandas').checked,packageBase:new URL('python/',document.baseURI).href});
+    worker.postMessage({id,source,workbook,active:sheet,mode,packageBase:new URL('python/',document.baseURI).href});
   }catch(error){stop(String(error.message));}
-};
+}
+function runCell(key,source,sheet){
+  if(busy){$('engine-status').textContent='Hy is busy. Apply this cell again to run it.';return;}
+  return executeHy({source,sheet,mode:'cell',apply(data){
+    const w=sheets.get(sheet);
+    if(!w||hyBody(w.cells[key]??'')!==source)return 'Formula changed; result discarded.';
+    const stored=data.error?'=HYERROR()':clean(data.value);
+    w.hyValues[key]=stored;
+    w.engine.put(...parseAddress(key),stored);
+    w.result=w.engine.rebuild();
+    revision++;save();select(selected,true);
+    return data.error?'Hy error: '+data.error:'Done.';
+  }});
+}
+$('run-hy').onclick=()=>executeHy({source:$('code').value,sheet:active,mode:'console',apply(data){
+  if(data.error)return 'Run failed. No cells changed.';
+  if(!Array.isArray(data.edits)||data.edits.length>10000||data.edits.some(e=>!Array.isArray(e)||e.length!==3||!sheets.has(e[0])||!parseAddress(e[1])||typeof e[2]!=='string'||e[2].length>1024))return 'Invalid edits. No cells changed.';
+  const touched=new Set();
+  for(const [name,key,raw] of data.edits){
+    const w=sheets.get(name),k=label(...parseAddress(key));
+    writeCell(w,k,raw);touched.add(name);
+  }
+  for(const name of touched){const w=sheets.get(name);w.result=w.engine.rebuild();}
+  if(touched.size){revision++;save();select(selected,true);}
+  return data.edits.length?`Updated ${data.edits.length} cells.`:'Done.';
+}});
 $('code').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();$('run-hy').click();}});
 
 try{
   const saved=readStore(STORE),legacy=readStore(LEGACY);
   if(Array.isArray(saved?.sheets)){
     for(const w of saved.sheets.slice(0,LIMIT))if(/^Sheet[1-9][0-9]{0,8}$/.test(w?.name)){
-      sheets.set(w.name,{...blank(),cells:validCells(w.cells),example:Object.hasOwn(demos,w.example)?w.example:null});
+      const cells=validCells(w.cells);
+      const hyValues=Object.fromEntries(Object.entries(w.hyValues||{}).filter(([k,v])=>
+        Object.hasOwn(cells,k)&&hyBody(cells[k])!==null&&typeof v==='string'&&v.length<=1024));
+      sheets.set(w.name,{...blank(),cells,hyValues,example:Object.hasOwn(demos,w.example)?w.example:null});
     }
   }
   if(!sheets.size)sheets.set('Sheet1',{...blank(),cells:validCells(legacy?.cells),example:Object.hasOwn(demos,legacy?.example)?legacy.example:null});

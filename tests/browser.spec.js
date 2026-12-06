@@ -69,13 +69,11 @@ test('real Hy runs in Pyodide, commits across sheets, and uses pandas',async({pa
   await expect(cell(page,'A')).toHaveText('42');
   await page.getByRole('button',{name:'Sheet1',exact:true}).click();
   await expect(cell(page,'B')).toHaveText('6');
-  await page.getByRole('checkbox',{name:'Enable pandas'}).check();
   await code.fill('(setv df (pd.DataFrame [[n 1] [8 2]])) (.write-frame grid "C1" df :headers False) (.sum (get df 0))');
   await run.click();
   await expect(page.locator('#hy-status')).toHaveText('Updated 4 cells.',{timeout:135000});
   await expect(page.locator('#hy-output')).toContainText('14');
   await expect(cell(page,'C',1)).toHaveText('8');
-  await page.getByRole('checkbox',{name:'Enable pandas'}).uncheck();
   await code.fill('(.put grid "B1" 99) (/ 1 0)');
   await run.click();
   await expect(page.locator('#hy-status')).toHaveText('Run failed. No cells changed.');
@@ -103,4 +101,28 @@ test('deletion confirms, preserves the other cells across reload, and replaces t
   await page.getByRole('button',{name:'Delete Sheet1',exact:true}).click();
   await expect(page.getByRole('button',{name:'Sheet3',exact:true})).toHaveAttribute('aria-pressed','true');
   await expect(cell(page,'A')).toBeEmpty();
+});
+
+test('Hy and pandas are available in cells; values feed ordinary formulas',async({page})=>{
+  test.setTimeout(230000);
+  await page.goto(process.env.PAGES_TEST_URL||'/');
+  await ready(page);
+  await put(page,'A1','6');
+  await put(page,'B1','=hy (* 7 (.get grid "A1"))');
+  await expect(cell(page,'B')).toHaveText('42',{timeout:135000});
+  await put(page,'C1','=B1+1');
+  await expect(cell(page,'C')).toHaveText('43');
+  await put(page,'D1','=hy (int (.sum (pd.Series [1 2 3])))');
+  await expect(cell(page,'D')).toHaveText('6',{timeout:20000});
+  await put(page,'E1','=hy "=(not a formula)"');
+  await expect(cell(page,'E')).toHaveText('=(not a formula)');
+  await put(page,'F1','=hy (.put grid "A1" 99)');
+  await expect(cell(page,'F')).toHaveText('#HY!');
+  await expect(cell(page,'A')).toHaveText('6');
+  await page.reload();
+  await expect(cell(page,'B')).toHaveText('42');
+  await expect(cell(page,'C')).toHaveText('43');
+  await expect(cell(page,'F')).toHaveText('#HY!');
+  await goto(page,'B1');
+  await expect(entry(page)).toHaveValue('=hy (* 7 (.get grid "A1"))');
 });

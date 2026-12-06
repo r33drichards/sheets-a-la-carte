@@ -77,3 +77,16 @@ test('sparse cells support distant rows, multi-letter columns, and deletes',asyn
   assert.equal(r.cells.A1.value,'16');
   assert.equal(r.cells.AA2000.kind,'blank');
 });
+
+test('external Hy scalars can feed formulas, while text and errors retain their types',async()=>{
+  const {engine,put}=await setup('cutoff');
+  engine.reset();
+  put('A1','42');put('B1','=A1+1');put('C1',"'=(not a formula)");
+  put('D1','=HYERROR()');put('E1','=D1+1');
+  const r=engine.rebuild();
+  assert.equal(r.cells.B1.value,'43');
+  assert.equal(r.cells.C1.value,'=(not a formula)');
+  assert.equal(r.cells.C1.kind,'text');
+  assert.equal(r.cells.D1.value,'#HY!');
+  assert.equal(r.cells.E1.value,'#HY!');
+});

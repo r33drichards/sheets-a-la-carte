@@ -10,6 +10,7 @@ import types
 import hy
 
 MAX_RANGE = 10000
+_read_only = False
 _workbook = {}
 _edits = {}
 _module = types.ModuleType("workbook_repl")
@@ -86,6 +87,8 @@ class Grid:
         return _workbook[self.name].get(k, {}).get("value")
 
     def put(self, key, value):
+        if _read_only:
+            raise RuntimeError("Hy cell formulas are read-only. Use the Hy console to edit cells.")
         k = self._address(key)
         if self.name not in _workbook:
             raise KeyError(self.name)
@@ -138,8 +141,11 @@ class Output(io.StringIO):
         return len(text)
 
 
-def run_hy(source, workbook_json, active, pandas_enabled):
-    global _workbook, _edits
+def run_hy(source, workbook_json, active, mode):
+    import pandas as pd
+
+    global _workbook, _edits, _read_only
+    _read_only = mode == "cell"
     old_names = _workbook.keys()
     _workbook, _edits = json.loads(workbook_json), {}
     for name in old_names - _workbook.keys():
@@ -148,18 +154,33 @@ def run_hy(source, workbook_json, active, pandas_enabled):
     _scope.update(grids)
     _scope["grids"] = grids
     _scope["grid"] = grids[active]
-    if pandas_enabled:
-        import pandas as pd
-        _scope["pd"] = pd
+    _scope["pd"] = pd
+    module = types.ModuleType("workbook_cell") if _read_only else _module
+    scope = module.__dict__
+    if _read_only:
+        scope.update(grids, grids=grids, grid=grids[active], pd=pd)
     out = Output()
     try:
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             result = None
             for form in hy.read_many(source):
-                result = hy.eval(form, globals=_scope, locals=_scope, module=_module)
+                result = hy.eval(form, globals=scope, locals=scope, module=module)
+        if _read_only:
+            if result is None:
+                value = ""
+            elif isinstance(result, bool):
+                value = "TRUE" if result else "FALSE"
+            elif isinstance(result, (int, float)) and math.isfinite(float(result)):
+                value = str(result)
+            else:
+                # A leading apostrophe feeds text to the engine without interpreting it as a formula.
+                value = "'" + (result if isinstance(result, str) else repr(result))[:511]
+            return json.dumps({"text": out.getvalue(), "value": value, "edits": []})
         return json.dumps({
             "text": out.getvalue() + (repr(result)[:16000] if result is not None else ""),
             "edits": [[name, key, raw] for (name, key), raw in _edits.items()],
         })
     except BaseException as ex:
         return json.dumps({"text": out.getvalue(), "error": f"{type(ex).__name__}: {ex}"[:1000], "edits": []})
+    finally:
+        _read_only = False
