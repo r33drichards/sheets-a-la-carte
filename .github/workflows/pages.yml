@@ -1,0 +1,64 @@
+name: Build and deploy
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/cache@v5
+        id: wasm-toolchain
+        with:
+          path: ~/.ghc-wasm
+          key: ghc-wasm-meta-9.14-e2cd7357782a82d8a700088f527c83a3d67e9852-${{ runner.os }}-${{ runner.arch }}
+      - name: Install pinned GHC Wasm toolchain
+        if: steps.wasm-toolchain.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          meta="$RUNNER_TEMP/ghc-wasm-meta"
+          git init "$meta"
+          git -C "$meta" fetch --depth=1 https://github.com/haskell-wasm/ghc-wasm-meta.git e2cd7357782a82d8a700088f527c83a3d67e9852
+          git -C "$meta" checkout --detach FETCH_HEAD
+          FLAVOUR=9.14 PREFIX="$HOME/.ghc-wasm" bash "$meta/setup.sh"
+      - name: Compile the Haskell reactor
+        shell: bash
+        run: |
+          source "$HOME/.ghc-wasm/env"
+          bash scripts/build-wasm.sh
+      - run: npm ci
+      - run: npm test
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser
+      - uses: actions/upload-pages-artifact@v4
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          path: dist
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment

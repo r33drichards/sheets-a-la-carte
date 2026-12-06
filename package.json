@@ -1,0 +1,21 @@
+{
+  "name": "sheets-a-la-carte",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "build:wasm": "bash scripts/build-wasm.sh",
+    "test": "node --test tests/engine.test.mjs",
+    "test:browser": "playwright test"
+  },
+  "dependencies": {
+    "@bjorn3/browser_wasi_shim": "0.4.2",
+    "ag-grid-community": "36.3.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.58.0",
+    "vite": "^7.2.0"
+  }
+}

@@ -1,0 +1,23 @@
+import { test, expect } from '@playwright/test';
+test('AG Grid edits recalculate through browser Wasm and persist locally',async({page})=>{
+  await page.goto(process.env.PAGES_TEST_URL || '/');
+  const grid = (col,row=0)=>page.locator('.ag-center-cols-container [row-index="'+row+'"] [col-id="'+col+'"]');
+  await expect(page.getByRole('status')).toContainText('Haskell/Wasm · ready');
+  await expect(grid('B')).toHaveText('10');
+  await expect(page.locator('#detail')).toContainText('A1');
+  await grid('C').dblclick();
+  const editor=page.getByRole('textbox',{name:'Edit C1'});
+  await editor.fill('2');await editor.press('Enter');
+  await expect(grid('B')).toHaveText('20');
+  await grid('B').click();
+  await expect(page.locator('#detail')).toContainText('A2');
+  await expect(page.locator('#detail')).not.toContainText('A1');
+  await page.reload();
+  await expect(grid('B')).toHaveText('20');
+  await page.getByRole('button',{name:'Early cutoff'}).click();
+  await grid('A').click();
+  await page.getByRole('textbox',{name:'Selected cell value or formula'}).fill('25');
+  await page.getByRole('button',{name:'Apply'}).click();
+  await expect(page.locator('#ran')).toHaveText('1');
+  await expect(page.locator('#reused')).toHaveText('2');
+});

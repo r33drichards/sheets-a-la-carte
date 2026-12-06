@@ -1,0 +1,54 @@
+:root{font-family:Inter,system-ui,sans-serif;color:#172a23;background:#f5f7f1;font-synthesis:none;--green:#135841;--muted:#586d62;--rule:#dce5da;--paper:#fff;--code:ui-monospace,SFMono-Regular,Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0}
+button,input{font:inherit}
+button{cursor:pointer}
+button:disabled{opacity:.55;cursor:wait}
+a{color:inherit}
+.shell{max-width:1260px;margin:auto;padding:0 30px 34px}
+.top{min-height:65px;border-bottom:1px solid var(--rule);display:flex;align-items:center;justify-content:space-between;gap:12px}
+.brand{text-decoration:none;font-size:16px;font-weight:760;display:flex;align-items:center;gap:10px}
+.mark{display:inline-grid;place-items:center;width:32px;height:32px;background:#10533d;color:white;border-radius:7px;font-size:22px}
+nav{display:flex;gap:20px;font-size:13px;color:var(--muted)}
+nav a{text-decoration:none}nav a:hover{text-decoration:underline}
+.intro{padding:40px 0 26px}
+.eyebrow{font:700 10px/1.4 var(--code);letter-spacing:.14em;color:var(--green)}
+h1{font-size:clamp(32px,5vw,60px);letter-spacing:-.063em;line-height:1;margin:11px 0 13px}
+.intro p{margin:0;color:var(--muted);font-size:clamp(14px,2vw,17px)}
+.bench{background:var(--paper);border:1px solid var(--rule);border-radius:13px;overflow:hidden;box-shadow:0 8px 24px #18362b0b}
+.toolbar{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:9px;padding:13px 16px;background:#f8faf6;border-bottom:1px solid var(--rule)}
+.demo-buttons{display:flex;flex-wrap:wrap;gap:6px}
+.toolbar button,.formula button{border:1px solid #d2ded4;color:var(--green);background:white;border-radius:7px;padding:7px 10px;font-size:12px;font-weight:650}
+.toolbar button[aria-pressed=true]{background:#e4f3e7;border-color:#afd2b9;color:#103f2e}
+.demo-buttons small{margin-left:8px;font:10px var(--code);opacity:.75}
+.toolbar button.reset{background:transparent}
+.instruction{margin:0;padding:11px 16px;font-size:13px;border-bottom:1px solid var(--rule);color:#315747}
+.workspace{display:grid;grid-template-columns:minmax(0,1fr) 270px}
+.sheet{min-width:0}.formula{height:46px;display:flex;align-items:center;padding:7px 11px;gap:9px;border-bottom:1px solid var(--rule)}
+.formula output{background:#edf4ea;border-radius:4px;min-width:46px;text-align:center;padding:5px;font:700 13px var(--code)}
+.fx{font-family:Georgia,serif;color:var(--muted)}
+.formula input{flex:1;min-width:0;border:1px solid #d7e2d6;border-radius:5px;padding:5px 7px;color:#1b412e;font:13px var(--code)}
+.formula button{background:var(--green);color:white;padding:5px 10px}
+#grid{height:445px}
+.statusbar{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 12px;color:var(--muted);font-size:11px}
+#engine-status{color:var(--green)}
+.trace{border-left:1px solid var(--rule);background:#fcfdfb;padding:18px;min-width:0}
+.trace h2{margin:6px 0 17px;font-size:22px;letter-spacing:-.045em}
+.trace h3{margin:10px 0 8px;font-size:12px}
+.metrics{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 16px}
+.metrics div{background:#edf5eb;border-radius:8px;padding:8px 11px}
+.metrics dt{font-size:11px;color:var(--muted)}
+.metrics dd{font:700 26px var(--code);margin:0;color:var(--green)}
+.detail ul{list-style:none;padding:0;margin:0}
+.detail li{display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px solid var(--rule);padding:5px 0;min-width:0}
+.dep-link{background:#edf5eb;color:var(--green);border:0;border-radius:3px;font:700 12px var(--code);padding:3px 6px}
+.dep-value{font:12px var(--code);text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.muted,.note{color:var(--muted);font-size:12px}
+#order{display:flex;gap:4px;flex-wrap:wrap}.pill{background:#e9f2e7;padding:3px 6px;border-radius:4px;font:12px var(--code)}
+.note{margin:13px 2px}
+.ag-cell.row-label{background:#f5f7f1;color:#577064;font:12px var(--code);display:grid;place-items:center}
+.ag-cell.dependency-cell{background:#edf7ed}.ag-cell.selected-cell{outline:2px solid #166950;outline-offset:-2px}
+.ag-cell.error-cell{color:#a22f27;font-weight:620}
+.cell-editor{width:100%;height:100%;min-width:64px;border:1px solid var(--green);padding:4px;font:13px var(--code)}
+:focus-visible{outline:2px solid #09825d;outline-offset:2px}
+@media(max-width:780px){.shell{padding:0 15px 24px}.intro{padding-top:30px}.workspace{grid-template-columns:1fr}.trace{border-left:0;border-top:1px solid var(--rule)}#grid{height:350px}.toolbar{padding:9px}.demo-buttons small{display:none}}

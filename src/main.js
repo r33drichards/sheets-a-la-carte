@@ -1,0 +1,140 @@
+import { AllCommunityModule, ModuleRegistry, createGrid, themeQuartz } from 'ag-grid-community';
+import { demos } from '../demos.js';
+import { loadEngine } from './browser-wasm.js';
+import './style.css';
+
+ModuleRegistry.registerModules([AllCommunityModule]);
+const $ = id => document.getElementById(id);
+const letters = [...'ABCDEFGH'];
+const names = Array.from({length:12}, (_,row) => letters.map(c => c + (row+1))).flat();
+const rowData = Array.from({length:12}, (_,row) => ({row}));
+const STORE = 'sheets-a-la-carte/v1';
+let selected = 'B1', example = 'indirect', cells = {}, result = {cells:{},rebuilt:[]}, engine;
+const position = k => [Number(k.slice(1))-1, letters.indexOf(k[0])];
+const node = (tag, text, klass) => {
+  const el = document.createElement(tag);
+  if (text !== undefined) el.textContent = text;
+  if (klass) el.className = klass;
+  return el;
+};
+
+class CellEditor {
+  init(p) {
+    this.input = document.createElement('input');
+    this.input.className = 'cell-editor';
+    this.input.maxLength = 512;
+    this.input.setAttribute('aria-label','Edit ' + p.column.getColId() + (p.data.row+1));
+    this.input.value = p.eventKey?.length === 1 ? p.eventKey : cells[p.column.getColId() + (p.data.row+1)] || '';
+  }
+  getGui() { return this.input; }
+  afterGuiAttached() { this.input.focus(); this.input.select(); }
+  getValue() { return this.input.value; }
+}
+
+const grid = createGrid($('grid'), {
+  theme: themeQuartz.withParams({
+    fontFamily: 'system-ui, sans-serif', fontSize: 14, rowHeight: 34,
+    headerHeight: 33, headerBackgroundColor: '#f2f5ef', borderColor: '#dfe6dd',
+    accentColor: '#166950', wrapperBorderRadius: 0, cellHorizontalPadding: 11,
+  }),
+  rowData,
+  animateRows:false,
+  suppressMovableColumns:true,
+  defaultColDef:{resizable:false,sortable:false,suppressHeaderMenuButton:true, minWidth:72, flex:1},
+  columnDefs:[
+    {colId:'rowLabel', headerName:'#', width:43, minWidth:43, maxWidth:43, pinned:'left', lockPinned:true,
+      valueGetter:p=>p.data.row+1, cellClass:'row-label', suppressNavigable:true},
+    ...letters.map(letter => ({
+      colId:letter,headerName:letter,editable:()=>Boolean(engine),cellEditor:CellEditor,
+      valueGetter:p=>result.cells[letter+(p.data.row+1)]?.value || '',
+      cellClass:p=>{
+        const k=letter+(p.data.row+1), c=result.cells[k], dep=result.cells[selected]?.deps.some(d=>d.key===k);
+        return [k===selected?'selected-cell':'', dep?'dependency-cell':'', c?.error?'error-cell':'', c?.mode==='Ran'?'fresh-cell':''];
+      },
+    })),
+  ],
+  readOnlyEdit:true,
+  onCellEditRequest:p=> {const col=p.column.getColId(); if(letters.includes(col)) commit(col+(p.data.row+1),p.newValue);},
+  onCellFocused:p=> {
+    if(p.rowIndex==null || !p.column || typeof p.column === 'string') return;
+    const col=p.column.getColId(); if(letters.includes(col)) select(col+(p.rowIndex+1));
+  },
+});
+
+function drawTrace() {
+  const current = result.cells[selected];
+  $('ran').textContent = result.rebuilt.length;
+  $('reused').textContent = Object.values(result.cells).filter(c=>c.mode==='Reused').length;
+  const detail=$('detail');
+  detail.replaceChildren(node('h3',selected+' dependencies'));
+  if(!current?.deps.length) detail.append(node('p','No cells read.', 'muted'));
+  else{
+    const list=node('ul');
+    for(const d of current.deps){
+      const li=node('li'), btn=node('button',d.key,'dep-link');
+      btn.type='button'; btn.onclick=()=>{const [r,c]=position(d.key); grid.ensureColumnVisible(letters[c]);grid.setFocusedCell(r,letters[c]);};
+      li.append(btn,node('span',d.value||'(blank)','dep-value'));list.append(li);
+    }
+    detail.append(list);
+  }
+  const mode={Input:'Input cell',Ran:'Rebuilt this pass',Reused:'Reused from the previous pass'}[current?.mode];
+  if(mode) detail.append(node('p',mode,'muted'));
+  $('order').replaceChildren(...(result.rebuilt.length ? result.rebuilt.map(k=>node('span',k,'pill')) : [node('span','Nothing rebuilt','muted')]));
+}
+
+function select(k) {
+  selected=k;
+  $('address').textContent=k;
+  $('entry').value=cells[k]||'';
+  grid.refreshCells({force:true});
+  drawTrace();
+}
+
+function remember() {
+  try { localStorage.setItem(STORE,JSON.stringify({example,cells})); } catch { /* Private browsing may block storage. */ }
+}
+function refresh() {
+  result=engine.rebuild();
+  $('engine-status').textContent='● Haskell/Wasm · ready';
+  select(selected);
+}
+function commit(k,raw) {
+  if(!engine || !names.includes(k)) return;
+  const value=Array.from(String(raw??'')).slice(0,512).join('');
+  if(value) cells[k]=value;
+  else delete cells[k];
+  engine.put(...position(k),value);
+  remember();
+  refresh();
+}
+function loadExample(id, custom) {
+  const preset=demos[id];
+  example=id;
+  selected=preset.selected;
+  cells={...(custom||preset.cells)};
+  engine.reset();
+  for(const [k,v] of Object.entries(cells)) engine.put(...position(k),v);
+  $('instruction').textContent=preset.description;
+  for(const btn of $('examples').children) btn.setAttribute('aria-pressed',String(btn.dataset.example===id));
+  remember();
+  refresh();
+}
+for(const [id,preset] of Object.entries(demos)){
+  const b=node('button',preset.label);
+  b.type='button';b.dataset.example=id;b.disabled=true;b.setAttribute('aria-pressed',String(id===example));
+  b.append(node('small', preset.section)); b.onclick=()=>loadExample(id); $('examples').append(b);
+}
+$('formula').addEventListener('submit', e=>{e.preventDefault();commit(selected,$('entry').value);});
+$('reset').onclick=()=>loadExample(example);
+try {
+  engine=await loadEngine();
+  let saved;
+  try{saved=JSON.parse(localStorage.getItem(STORE));}catch{}
+  if (saved && Object.hasOwn(demos,saved.example) && saved.cells && typeof saved.cells==='object'){
+    const valid=Object.fromEntries(Object.entries(saved.cells).filter(([k,v])=>names.includes(k)&&typeof v==='string'&&v.length<=1024));
+    loadExample(saved.example,valid);
+  } else loadExample(example);
+  for(const el of [$('entry'),$('apply'),$('reset'),...$('examples').children]) el.disabled=false;
+} catch (error) {
+  $('engine-status').textContent='Engine unavailable: ' + error.message;
+}
